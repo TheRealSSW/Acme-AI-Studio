@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Acme AI Studio Companion",
+  "version": "2.3.0",
+  "description": "1-click password & 2FA autofill and API key capture directly into your local encrypted Acme AI Studio vault.",
+  "permissions": ["activeTab", "storage", "scripting"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Acme AI Studio",
+    "default_icon": {
+      "128": "icon128.png"
+    }
+  },
+  "icons": {
+    "128": "icon128.png"
+  }
+}

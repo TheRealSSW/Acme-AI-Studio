@@ -1,0 +1,166 @@
+/* Acme AI Studio v1.2.0 — Refined deep obsidian-charcoal design tokens */
+
+:root {
+  /* Surfaces (deeper matte charcoal-obsidian matching new reference) */
+  --bg-sidebar: #11131a;
+  --bg-sidebar-active: #1e2330;
+  --bg-sidebar-hover: #171b25;
+  --bg-topbar: #12141c;
+  --bg-tabbar: #101219;
+  --bg-canvas: #0d0f14;
+  --bg-inspector: #101219;
+  --bg-card: #14171f;
+  --bg-card-elevated: #181c26;
+  --bg-tile: #151821;
+  --bg-tile-hover: #1b202c;
+  --bg-input: #14171f;
+  --bg-table-head: #191d27;
+  --bg-table-row: #12151d;
+  --bg-table-row-hover: #181c26;
+  --bg-key-pill: #1c202c;
+  --bg-modal: #141720;
+
+  /* Borders */
+  --border-subtle: #1d212c;
+  --border-default: #232836;
+  --border-strong: #2f3648;
+  --border-focus: #4c6ca6;
+
+  /* Primary Accent (refined muted steel-blue) */
+  --indigo: #385282;
+  --indigo-hover: #44629a;
+  --indigo-active: #2e446d;
+  --indigo-border: #4c6ca6;
+  --indigo-soft: rgba(68, 98, 154, 0.22);
+  --indigo-divider: rgba(255, 255, 255, 0.16);
+
+  /* Text */
+  --text-primary: #eceff6;
+  --text-secondary: #b4bccd;
+  --text-muted: #78829a;
+  --text-subtle: #5d667c;
+
+  /* Semantic & Environment Badges */
+  --green: #2bd37a;
+  --green-text: #46e08f;
+  --green-bg: rgba(43, 211, 122, 0.12);
+  --green-border: rgba(43, 211, 122, 0.24);
+
+  --amber: #f2a922;
+  --amber-text: #f5be52;
+  --amber-bg: rgba(242, 169, 34, 0.12);
+  --amber-border: rgba(242, 169, 34, 0.26);
+
+  --purple-text: #c29dff;
+  --purple-bg: rgba(139, 92, 246, 0.18);
+  --purple-border: rgba(167, 139, 250, 0.28);
+
+  --blue-text: #7cb6ff;
+  --blue-bg: rgba(59, 130, 246, 0.16);
+  --blue-border: rgba(96, 165, 250, 0.26);
+
+  --red: #ef5350;
+  --red-text: #ff7a78;
+  --red-bg: rgba(239, 83, 80, 0.15);
+  --red-border: rgba(239, 83, 80, 0.28);
+
+  --chip-active-bg: rgba(56, 82, 130, 0.28);
+  --chip-active-border: #4e6fa8;
+  --chip-active-text: #dce8ff;
+
+  /* Typography */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+
+  /* Dimensions */
+  --sidebar-w: 226px;
+  --topbar-h: 48px;
+  --tabbar-h: 40px;
+  --inspector-w: 256px;
+
+  /* Radii */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-pill: 999px;
+}
+
+/* Alternate Surface Themes selectable from Settings */
+:root[data-theme="midnight"] {
+  --bg-sidebar: #0e1424;
+  --bg-sidebar-active: #1a2542;
+  --bg-sidebar-hover: #141d34;
+  --bg-topbar: #0d1323;
+  --bg-tabbar: #0b101e;
+  --bg-canvas: #090d19;
+  --bg-inspector: #0b101e;
+  --bg-card: #0f1629;
+  --bg-card-elevated: #141d35;
+  --bg-tile: #11192e;
+  --bg-tile-hover: #18223d;
+  --bg-input: #11192e;
+  --bg-table-head: #151f38;
+  --bg-table-row: #0e1426;
+  --bg-table-row-hover: #141d36;
+  --bg-key-pill: #18223c;
+  --border-subtle: #18223c;
+  --border-default: #202d4e;
+  --border-strong: #2c3e68;
+}
+
+:root[data-theme="carbon"] {
+  --bg-sidebar: #141518;
+  --bg-sidebar-active: #25272d;
+  --bg-sidebar-hover: #1c1e23;
+  --bg-topbar: #131417;
+  --bg-tabbar: #111215;
+  --bg-canvas: #0d0e11;
+  --bg-inspector: #111215;
+  --bg-card: #15161a;
+  --bg-card-elevated: #1c1d22;
+  --bg-tile: #18191e;
+  --bg-tile-hover: #212229;
+  --bg-input: #18191e;
+  --bg-table-head: #1d1f25;
+  --bg-table-row: #131418;
+  --bg-table-row-hover: #1b1c22;
+  --bg-key-pill: #202229;
+  --border-subtle: #202228;
+  --border-default: #282b33;
+  --border-strong: #363943;
+}
+
+:root[data-theme="oled"] {
+  --bg-sidebar: #050507;
+  --bg-sidebar-active: #151822;
+  --bg-sidebar-hover: #0d0f15;
+  --bg-topbar: #040406;
+  --bg-tabbar: #030305;
+  --bg-canvas: #000000;
+  --bg-inspector: #040406;
+  --bg-card: #08090d;
+  --bg-card-elevated: #0f1118;
+  --bg-tile: #0b0c12;
+  --bg-tile-hover: #131620;
+  --bg-input: #0b0c12;
+  --bg-table-head: #101219;
+  --bg-table-row: #06070a;
+  --bg-table-row-hover: #0e1017;
+  --bg-key-pill: #141722;
+  --border-subtle: #151821;
+  --border-default: #1e222e;
+  --border-strong: #2b3040;
+}
+
+/* UI Density presets */
+:root[data-density="compact"] .data-table td { height: 37px; }
+:root[data-density="compact"] .kpi-card { padding: 10px 14px; }
+:root[data-density="compact"] .nav-item { height: 24px; }
+
+:root[data-density="comfortable"] .data-table td { height: 52px; }
+:root[data-density="comfortable"] .kpi-card { padding: 17px 20px; }
+:root[data-density="comfortable"] .nav-item { height: 31px; }
+
+/* Optional inspector toggle */
+.app-shell.hide-inspector .inspector { display: none; }

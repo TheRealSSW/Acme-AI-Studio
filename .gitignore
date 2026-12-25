@@ -1,0 +1,40 @@
+# Build & packaging outputs
+release/
+dist/
+dist-artifacts/
+.build-venv/
+electron/resources/
+
+# Dependencies
+node_modules/
+electron/node_modules/
+cloud-sync/*/node_modules/
+.wrangler/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Local user vault, secrets & logs (NEVER commit!)
+data/
+.env
+.env.*
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+.vault.key
+*.acmevault
+*.pem
+*.key
+*.log
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp

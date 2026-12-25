@@ -1,0 +1,99 @@
+{
+  "name": "acme-ai-studio",
+  "version": "2.3.0",
+  "description": "Cross-platform API Key, Database, Project & Cloud Storage Workflow Manager",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron --no-sandbox .",
+    "build:icons": "node scripts/run-py.js ../scripts/generate_icons.py",
+    "build:backend": "node scripts/run-py.js ../scripts/build_backend.py",
+    "prepare:dist": "npm run build:icons && npm run build:backend",
+    "dist:dir": "npm run prepare:dist && electron-builder --dir",
+    "dist:win": "npm run prepare:dist && electron-builder --win",
+    "dist:mac": "npm run prepare:dist && electron-builder --mac",
+    "dist:linux": "npm run prepare:dist && electron-builder --linux",
+    "dist:mac:cross": "npm run build:icons && node scripts/build-cross.js mac",
+    "dist:linux:cross": "npm run build:icons && node scripts/build-cross.js linux"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.acme.aistudio",
+    "productName": "Acme AI Studio",
+    "directories": {
+      "buildResources": "build",
+      "output": "../release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "providerBridge.js",
+      "build/icon.png",
+      "build/icon.ico"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/backend-bin",
+        "to": "backend-bin",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "../frontend",
+        "to": "frontend",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "../devflow.py",
+        "to": "backend-src/devflow.py"
+      },
+      {
+        "from": "../backend",
+        "to": "backend-src/backend",
+        "filter": ["**/*.py", "!**/__pycache__/**"]
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "mac": {
+      "icon": "build/icon.icns",
+      "category": "public.app-category.developer-tools",
+      "hardenedRuntime": false,
+      "target": [
+        { "target": "dmg", "arch": ["arm64", "x64"] },
+        { "target": "zip", "arch": ["arm64", "x64"] }
+      ]
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "executableName": "acme-ai-studio",
+      "category": "Development",
+      "maintainer": "Acme AI Studio",
+      "synopsis": "Cross-platform API Key, PAT, Database, Project & AI Hub",
+      "desktop": {
+        "Name": "Acme AI Studio",
+        "Comment": "Manage API keys, PATs, databases, projects & AI agents",
+        "Categories": "Development;Utility;",
+        "StartupWMClass": "Acme AI Studio"
+      },
+      "target": [
+        { "target": "AppImage", "arch": ["x64"] },
+        { "target": "deb", "arch": ["x64"] },
+        { "target": "tar.gz", "arch": ["x64"] }
+      ]
+    }
+  }
+}

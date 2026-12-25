@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Acme AI Studio</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="head">
+    <div class="brand">
+      <img src="icon128.png" alt="" width="20" height="20" />
+      <span>Acme AI Studio</span>
+    </div>
+    <button id="gear-btn" class="icon-btn" title="Pairing Settings">⚙</button>
+  </header>
+
+  <div id="status-bar" class="status-bar">Checking connection…</div>
+
+  <!-- Pairing view -->
+  <section id="pair-view" class="panel hidden">
+    <p class="hint">Open <strong>Acme AI Studio → Settings → Browser Extension Pairing</strong> and paste your pairing token below.</p>
+    <label>Local Port
+      <input id="port-input" type="number" value="47821" min="1024" max="65535" />
+    </label>
+    <label>Pairing Token
+      <input id="token-input" type="password" placeholder="32-char token from Settings" />
+    </label>
+    <button id="save-pair-btn" class="btn primary">Connect Vault</button>
+    <div id="pair-error" class="error hidden"></div>
+  </section>
+
+  <!-- Main view -->
+  <section id="main-view" class="hidden">
+    <nav class="tabs">
+      <button class="tab active" data-tab="fill">Autofill</button>
+      <button class="tab" data-tab="save">Save Login</button>
+      <button class="tab" data-tab="key">Capture Key</button>
+    </nav>
+
+    <div id="tab-fill" class="panel">
+      <div id="active-domain" class="domain-chip">—</div>
+      <div id="match-list" class="match-list"></div>
+    </div>
+
+    <div id="tab-save" class="panel hidden">
+      <label>Title <input id="save-title" type="text" placeholder="GitHub" /></label>
+      <label>URL <input id="save-url" type="text" placeholder="https://github.com" /></label>
+      <label>Username / Email <input id="save-user" type="text" /></label>
+      <label>Password <input id="save-pass" type="password" /></label>
+      <button id="save-login-btn" class="btn primary">Encrypt &amp; Save Login</button>
+    </div>
+
+    <div id="tab-key" class="panel hidden">
+      <label>Key Name <input id="key-name" type="text" placeholder="OpenAI Prod Key" /></label>
+      <label>Provider
+        <select id="key-provider">
+          <option value="openai">OpenAI</option>
+          <option value="anthropic">Anthropic / Claude</option>
+          <option value="google">Google / Gemini</option>
+          <option value="github">GitHub PAT</option>
+          <option value="gitlab">GitLab PAT</option>
+          <option value="cloudflare">Cloudflare</option>
+          <option value="stripe">Stripe</option>
+          <option value="groq">Groq</option>
+          <option value="openrouter">OpenRouter</option>
+          <option value="custom">Custom</option>
+        </select>
+      </label>
+      <label>Environment
+        <select id="key-env">
+          <option value="Production">Production</option>
+          <option value="Staging">Staging</option>
+          <option value="Development">Development</option>
+        </select>
+      </label>
+      <label>API Key / Token <input id="key-secret" type="password" placeholder="sk-... / ghp_..." /></label>
+      <button id="save-key-btn" class="btn primary">Capture to Vault</button>
+    </div>
+  </section>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="popup.js"></script>
+</body>
+</html>
