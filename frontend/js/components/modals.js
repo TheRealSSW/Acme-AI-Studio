@@ -1394,14 +1394,21 @@ export function openWorkflowModal(existingOrCb, maybeCb) {
   const existing = isEdit ? existingOrCb : null;
   const onSaved = isEdit ? maybeCb : existingOrCb;
   const projects = state.data?.projects || [];
+  const allKeys = (state.data?.api_keys || []).slice().sort((a, b) => {
+    const ag = (a.provider || "").toLowerCase() === "github" ? 0 : 1;
+    const bg = (b.provider || "").toLowerCase() === "github" ? 0 : 1;
+    return ag - bg;
+  });
   const w = existing || {
     name: "",
     trigger_type: "Manual",
     schedule: "On demand",
     description: "",
     linked_project_id: "",
+    linked_key_ids: [],
     steps: ["verify_keys", "ping_dbs"],
   };
+  const selectedKeyId = (w.linked_key_ids || [])[0] || "";
   const stepsText = (w.steps || [])
     .map((s) => (typeof s === "object" ? JSON.stringify(s) : String(s)))
     .join("\n");
@@ -1412,7 +1419,7 @@ export function openWorkflowModal(existingOrCb, maybeCb) {
       <form id="wf-modal-form" class="form-grid">
         <div class="form-field full">
           <label class="form-label">Workflow Name</label>
-          <input name="name" class="form-input" placeholder="e.g. Pre-Deploy Security &amp; Health Check" value="${esc(w.name)}" required />
+          <input name="name" class="form-input" placeholder="e.g. Pre-Deploy Check, Commit &amp; Push to GitHub" value="${esc(w.name)}" required />
         </div>
         <div class="form-field">
           <label class="form-label">Trigger Type</label>
@@ -1426,8 +1433,8 @@ export function openWorkflowModal(existingOrCb, maybeCb) {
           <label class="form-label">Schedule / Cadence</label>
           <input name="schedule" class="form-input" placeholder="03:00 UTC daily" value="${esc(w.schedule || "On demand")}" />
         </div>
-        <div class="form-field full">
-          <label class="form-label">Linked Project (used for sync_env &amp; shell cwd)</label>
+        <div class="form-field">
+          <label class="form-label">Linked Project (for Git, sync_env &amp; shell)</label>
           <select name="linked_project_id" class="form-select">
             <option value="">None</option>
             ${projects
@@ -1435,22 +1442,36 @@ export function openWorkflowModal(existingOrCb, maybeCb) {
               .join("")}
           </select>
         </div>
+        <div class="form-field">
+          <label class="form-label">GitHub PAT / Linked Key (optional)</label>
+          <select name="github_key_id" class="form-select">
+            <option value="">Auto-detect GitHub PAT from vault</option>
+            ${allKeys
+              .map((k) => `<option value="${esc(k.id)}" ${selectedKeyId === k.id ? "selected" : ""}>${esc(k.name)} (${esc(k.provider)})</option>`)
+              .join("")}
+          </select>
+        </div>
         <div class="form-field full">
           <label class="form-label">Description</label>
-          <input name="description" class="form-input" placeholder="What does this workflow check or automate?" value="${esc(w.description || "")}" />
+          <input name="description" class="form-input" placeholder="What does this workflow check, push, or automate?" value="${esc(w.description || "")}" />
         </div>
         <div class="form-field full">
           <label class="form-label">Executable Steps (one per line)</label>
-          <div class="preset-pills" style="margin-bottom:6px">
+          <div class="preset-pills" style="margin-bottom:6px;flex-wrap:wrap">
             <button type="button" class="preset-pill" data-wf-preset="verify_keys">+ Verify Keys</button>
             <button type="button" class="preset-pill" data-wf-preset="ping_dbs">+ Ping DBs</button>
             <button type="button" class="preset-pill" data-wf-preset="sync_env">+ Sync .env</button>
-            <button type="button" class="preset-pill" data-wf-preset="breach_audit">+ HIBP Breach Audit</button>
+            <button type="button" class="preset-pill" data-wf-preset="breach_audit">+ HIBP Audit</button>
+            <button type="button" class="preset-pill" data-wf-preset="git_status">+ Git Status</button>
+            <button type="button" class="preset-pill" data-wf-preset="git_commit_push:Update project">+ Git Commit &amp; Push</button>
+            <button type="button" class="preset-pill" data-wf-preset="github:release v1.0.0 Release v1.0.0">+ GH Release</button>
+            <button type="button" class="preset-pill" data-wf-preset="github:dispatch build-release.yml main">+ Trigger GH Action</button>
+            <button type="button" class="preset-pill" data-wf-preset="github:issue New task">+ Create GH Issue</button>
             <button type="button" class="preset-pill" data-wf-preset="http:GET https://httpbin.org/get">+ HTTP Webhook</button>
-            <button type="button" class="preset-pill" data-wf-preset="shell:echo Ready">+ Shell Command</button>
+            <button type="button" class="preset-pill" data-wf-preset="shell:echo Ready">+ Shell</button>
           </div>
-          <textarea name="steps" id="wf-steps-area" class="form-textarea" style="min-height:110px;font-family:var(--font-mono)" placeholder="verify_keys&#10;ping_dbs&#10;sync_env&#10;http:GET https://api.example.com/health&#10;shell:git status -s">${esc(stepsText)}</textarea>
-          <div style="font-size:10.5px;color:var(--text-subtle);margin-top:4px">Supports <code>verify_keys</code>, <code>ping_dbs</code>, <code>sync_env</code>, <code>breach_audit</code>, <code>http:GET/POST URL</code> (with <code>{{KEY:Name}}</code>), and <code>shell:&lt;cmd&gt;</code>.</div>
+          <textarea name="steps" id="wf-steps-area" class="form-textarea" style="min-height:115px;font-family:var(--font-mono)" placeholder="git_status&#10;git_commit_push:Automated update&#10;github:dispatch build-release.yml main">${esc(stepsText)}</textarea>
+          <div style="font-size:10.5px;color:var(--text-subtle);margin-top:4px">Supports <code>verify_keys</code>, <code>ping_dbs</code>, <code>sync_env</code>, <code>breach_audit</code>, <code>git_status</code>, <code>git_pull</code>, <code>git_commit_push:&lt;msg&gt;</code>, <code>github:release &lt;tag&gt; [title]</code>, <code>github:dispatch &lt;file&gt; [ref]</code>, <code>github:issue &lt;title&gt;</code>, <code>http:GET/POST URL</code>, and <code>shell:&lt;cmd&gt;</code>.</div>
         </div>
       </form>
     `,
@@ -1472,12 +1493,14 @@ export function openWorkflowModal(existingOrCb, maybeCb) {
         const form = document.getElementById("wf-modal-form");
         if (!form.reportValidity()) return;
         const fd = new FormData(form);
+        const ghKeyId = (fd.get("github_key_id") || "").toString().trim();
         const payload = {
           workspace_id: state.data.workspace.id,
           name: fd.get("name"),
           trigger_type: fd.get("trigger_type"),
           schedule: fd.get("schedule"),
           linked_project_id: fd.get("linked_project_id") || "",
+          linked_key_ids: ghKeyId ? [ghKeyId] : [],
           description: fd.get("description"),
           steps: fd.get("steps"),
         };

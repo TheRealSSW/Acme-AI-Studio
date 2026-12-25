@@ -1634,9 +1634,14 @@ class DevFlowStore:
             if isinstance(steps, str):
                 steps = [s.strip() for s in steps.splitlines() if s.strip()]
             linked_pid = data["linked_project_id"] if "linked_project_id" in data else existing["linked_project_id"]
+            linked_keys = (
+                data["linked_key_ids"]
+                if "linked_key_ids" in data
+                else json.loads(existing["linked_key_ids_json"] or "[]")
+            )
             conn.execute(
-                "UPDATE workflows SET name=?, description=?, trigger_type=?, schedule=?, status=?, steps_json=?, linked_project_id=? WHERE id=?",
-                (name, desc, trig, sched, status, json.dumps(steps), linked_pid or "", wid),
+                "UPDATE workflows SET name=?, description=?, trigger_type=?, schedule=?, status=?, steps_json=?, linked_project_id=?, linked_key_ids_json=? WHERE id=?",
+                (name, desc, trig, sched, status, json.dumps(steps), linked_pid or "", json.dumps(linked_keys), wid),
             )
             row = conn.execute("SELECT * FROM workflows WHERE id = ?", (wid,)).fetchone()
         return self._row_to_workflow(row)

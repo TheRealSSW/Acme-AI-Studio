@@ -22,7 +22,7 @@ Developers juggle secrets across `.env` files, browser tabs, password managers, 
 - **Companion Browser Extension *(Free)*** — Manifest V3 extension for **Chrome, Edge, and Brave** (`browser-extension/`) with 1-click autofill, 2FA copy, Save Login, and API Key capture over local `127.0.0.1` pairing.
 - **Unified AI Hub** — Embed `Claude`, `Gemini`, `Google AI Studio`, `ChatGPT`, and `Perplexity` side-by-side alongside local `Ollama`, `LM Studio`, `llama.cpp`, and CLI agents with real SSE streaming, parallel Compare Mode, and a Prompt Library.
 - **Databases & Live SQLite Studio** — Test connections, browse tables, run SQL queries, and edit rows directly inside the app (with pop-out studio window support).
-- **Projects, Cloud Storage & Real Executable Workflows** — Link local folders and cloud buckets, sync `.env` safely with a `.gitignore` guard, and run real multi-step workflows (`verify_keys`, `ping_dbs`, `sync_env`, `breach_audit`, `http:` webhooks with `{{KEY:Name}}` injection, and `shell:` commands) with expandable output logs.
+- **Projects, Cloud Storage & Real Executable Workflows** — Link local folders and cloud buckets, sync `.env` safely with a `.gitignore` guard, and run real multi-step workflows (`verify_keys`, `ping_dbs`, `sync_env`, `breach_audit`, `git_status`, `git_pull`, `git_commit_push`, `github:release`, `github:dispatch`, `github:issue`, `http:` webhooks with `{{KEY:Name}}` injection, and `shell:` commands) with expandable output logs and transient vault PAT authentication.
 - **Zero-Knowledge Cross-Device Sync** — Sync your entire encrypted workspace across Windows, macOS, and Linux using either a **Cloud Drive Folder** (OneDrive, iCloud, Dropbox, Google Drive) or a self-hosted **HTTPS Sync Server** (`cloud-sync/python-server/` or Cloudflare Workers + D1).
 
 ---
@@ -40,7 +40,7 @@ Developers juggle secrets across `.env` files, browser tabs, password managers, 
 
 ## Download & Install
 
-Grab the latest installers from **[GitHub Releases](https://github.com/TheSSW/acme-ai-studio/releases/latest)**:
+Grab the latest installers from **[GitHub Releases](https://github.com/TheRealSSW/Acme-AI-Studio/releases/latest)**:
 
 ### Windows (`x64`)
 - **Installer**: `Acme AI Studio Setup 2.3.0.exe` (recommended)
