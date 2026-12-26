@@ -19,11 +19,13 @@ import {
   openPasswordModal,
   openProjectModal,
   openQuickUnlockModal,
+  openRenameStorageModal,
   openRotateKeyModal,
   openRowModal,
   openSecureNoteModal,
   openSnapshotModal,
   openSnippetsModal,
+  openStorageItemModal,
   openStripeConfigModal,
   openTeamVaultModal,
   openUpdateModal,
@@ -562,18 +564,27 @@ async function ensureActiveChat(aiProjectId = "") {
   return created.id;
 }
 
-async function loadProjectFiles(projectId) {
+async function loadProjectFiles(projectId, subpath = null) {
   if (!projectId) {
     state.selectedProjectId = "";
     state.projectFiles = null;
+    state.projectSubpath = "";
+    state.editingFile = null;
     render();
     return;
   }
+  const switchingProject = state.selectedProjectId !== projectId;
   state.selectedProjectId = projectId;
+  if (switchingProject) {
+    state.projectSubpath = "";
+    state.editingFile = null;
+  }
+  const targetSub = subpath !== null ? subpath : state.projectSubpath || "";
+  state.projectSubpath = targetSub;
   try {
-    state.projectFiles = await api.listProjectFiles(projectId);
-  } catch {
-    state.projectFiles = { entries: [] };
+    state.projectFiles = await api.listProjectFiles(projectId, targetSub);
+  } catch (err) {
+    state.projectFiles = { entries: [], subpath: targetSub, note: err?.message || "" };
   }
   render();
 }
@@ -2187,6 +2198,156 @@ document.addEventListener("click", async (e) => {
         return;
       }
 
+      // ---- PRO+ Interactive Local & Cloud Storage File Editor ----
+      case "open-storage-dir": {
+        const rel = actionEl.dataset.path ?? "";
+        await loadProjectFiles(state.selectedProjectId, rel);
+        return;
+      }
+      case "storage-up": {
+        const cur = (state.projectSubpath || "").split("/").filter(Boolean);
+        cur.pop();
+        await loadProjectFiles(state.selectedProjectId, cur.join("/"));
+        return;
+      }
+      case "storage-refresh": {
+        await loadProjectFiles(state.selectedProjectId, state.projectSubpath || "");
+        return;
+      }
+      case "open-storage-file": {
+        if (!ensureFeatureOrUpgrade("storage_editor")) return;
+        const rel = actionEl.dataset.path || "";
+        if (!rel || !state.selectedProjectId) return;
+        const res = await api.readProjectFile(state.selectedProjectId, rel);
+        state.editingFile = {
+          projectId: state.selectedProjectId,
+          relPath: res.rel_path,
+          content: res.content || "",
+          originalContent: res.content || "",
+          isBinary: Boolean(res.is_binary),
+          truncated: Boolean(res.truncated),
+          size: res.size || 0,
+        };
+        render();
+        return;
+      }
+      case "save-storage-file": {
+        if (!ensureFeatureOrUpgrade("storage_editor")) return;
+        const ed = state.editingFile;
+        if (!ed || ed.isBinary) return;
+        state.savingFile = true;
+        render();
+        try {
+          const area = document.getElementById("storage-file-editor");
+          const content = area ? area.value : ed.content;
+          const res = await api.writeProjectFile(ed.projectId, ed.relPath, content);
+          ed.content = content;
+          ed.originalContent = content;
+          ed.size = res.size || content.length;
+          toast(`Saved ${ed.relPath} (${ed.size} bytes)`);
+          await loadProjectFiles(ed.projectId, state.projectSubpath || "");
+        } finally {
+          state.savingFile = false;
+          render();
+        }
+        return;
+      }
+      case "revert-storage-file": {
+        if (!state.editingFile) return;
+        state.editingFile.content = state.editingFile.originalContent;
+        render();
+        return;
+      }
+      case "close-storage-file": {
+        if (state.editingFile && !state.editingFile.isBinary && state.editingFile.content !== state.editingFile.originalContent) {
+          const ok = await openConfirmModal({
+            title: "Discard unsaved changes?",
+            message: `You have unsaved edits in ${state.editingFile.relPath}.`,
+            confirmLabel: "Discard",
+            danger: true,
+          });
+          if (!ok) return;
+        }
+        state.editingFile = null;
+        render();
+        return;
+      }
+      case "new-storage-file": {
+        if (!ensureFeatureOrUpgrade("storage_editor")) return;
+        openStorageItemModal({
+          mode: "file",
+          subpath: state.projectSubpath || "",
+          onConfirm: async (fullPath) => {
+            await api.writeProjectFile(state.selectedProjectId, fullPath, "");
+            state.editingFile = {
+              projectId: state.selectedProjectId,
+              relPath: fullPath,
+              content: "",
+              originalContent: "",
+              isBinary: false,
+              truncated: false,
+              size: 0,
+            };
+            toast(`Created ${fullPath}`);
+            await loadProjectFiles(state.selectedProjectId, state.projectSubpath || "");
+          },
+        });
+        return;
+      }
+      case "new-storage-folder": {
+        if (!ensureFeatureOrUpgrade("storage_editor")) return;
+        openStorageItemModal({
+          mode: "folder",
+          subpath: state.projectSubpath || "",
+          onConfirm: async (fullPath) => {
+            await api.mkdirProject(state.selectedProjectId, fullPath);
+            toast(`Created folder ${fullPath}`);
+            await loadProjectFiles(state.selectedProjectId, state.projectSubpath || "");
+          },
+        });
+        return;
+      }
+      case "upload-storage-file": {
+        if (!ensureFeatureOrUpgrade("storage_editor")) return;
+        document.getElementById("storage-hidden-upload")?.click();
+        return;
+      }
+      case "rename-storage-item": {
+        if (!ensureFeatureOrUpgrade("storage_editor")) return;
+        const cur = actionEl.dataset.path || "";
+        if (!cur) return;
+        openRenameStorageModal({
+          currentPath: cur,
+          onConfirm: async (newPath) => {
+            await api.renameProjectItem(state.selectedProjectId, cur, newPath);
+            if (state.editingFile?.relPath === cur) {
+              state.editingFile.relPath = newPath;
+            }
+            toast(`Renamed to ${newPath}`);
+            await loadProjectFiles(state.selectedProjectId, state.projectSubpath || "");
+          },
+        });
+        return;
+      }
+      case "delete-storage-item": {
+        if (!ensureFeatureOrUpgrade("storage_editor")) return;
+        const cur = actionEl.dataset.path || "";
+        const isDir = actionEl.dataset.isDir === "1";
+        if (!cur) return;
+        const ok = await openConfirmModal({
+          title: `Delete ${isDir ? "folder" : "file"}?`,
+          message: `Permanently delete "${cur}"${isDir ? " and all contents inside it" : ""}?`,
+          confirmLabel: "Delete",
+          danger: true,
+        });
+        if (!ok) return;
+        await api.deleteProjectFile(state.selectedProjectId, cur);
+        if (state.editingFile?.relPath === cur) state.editingFile = null;
+        toast(`Deleted ${cur}`, "warning");
+        await loadProjectFiles(state.selectedProjectId, state.projectSubpath || "");
+        return;
+      }
+
       // ---- Workflows ----
       case "open-add-workflow":
         openWorkflowModal(null, refresh);
@@ -2848,6 +3009,13 @@ document.addEventListener("input", async (e) => {
   } else if (e.target.id === "notes-search-input") {
     state.notesSearch = e.target.value;
     render();
+  } else if (e.target.id === "storage-file-editor") {
+    if (state.editingFile) {
+      state.editingFile.content = e.target.value;
+      const dirty = state.editingFile.content !== state.editingFile.originalContent;
+      const badge = document.getElementById("storage-dirty-badge");
+      if (badge) badge.style.display = dirty ? "inline-flex" : "none";
+    }
   } else if (e.target.id === "db-row-search") {
     state.dbSearch = e.target.value;
     if (state.selectedDbId && state.selectedTable) {
@@ -2858,6 +3026,29 @@ document.addEventListener("input", async (e) => {
 });
 
 document.addEventListener("change", async (e) => {
+  if (e.target.id === "storage-hidden-upload") {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !state.selectedProjectId) return;
+    if (file.size > 10 * 1024 * 1024) {
+      toast("Upload exceeds 10 MB limit", "error");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const b64 = String(reader.result || "").split(",", 2)[1] || "";
+        const target = state.projectSubpath ? `${state.projectSubpath}/${file.name}` : file.name;
+        await api.uploadProjectFile(state.selectedProjectId, target, b64);
+        toast(`Uploaded ${target} (${file.size} bytes)`);
+        await loadProjectFiles(state.selectedProjectId, state.projectSubpath || "");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    };
+    reader.readAsDataURL(file);
+    return;
+  }
   if (e.target.id === "pg-key-injector" && e.target.value) {
     const token = `{{KEY:${e.target.value}}}`;
     const hdrEl = document.getElementById("pg-headers");
@@ -3024,6 +3215,9 @@ document.addEventListener("keydown", (e) => {
         }
       },
     });
+  } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && e.target.id === "storage-file-editor") {
+    e.preventDefault();
+    document.getElementById("storage-save-btn")?.click();
   } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && e.target.id === "live-prompt-input") {
     e.preventDefault();
     const btn = document.getElementById("live-send-btn");

@@ -2477,3 +2477,86 @@ export function openSecureNoteModal(existing, onSaved, defaultType = "note") {
     },
   });
 }
+
+export function openStorageItemModal({ mode = "file", subpath = "", onConfirm }) {
+  const isFolder = mode === "folder";
+  mountModal({
+    title: isFolder ? "Create New Folder" : "Create New File",
+    bodyHtml: `
+      <form id="storage-item-form" class="form-grid">
+        <div class="form-field full">
+          <label class="form-label">${isFolder ? "Folder Name or Relative Path" : "File Name or Relative Path"}</label>
+          <input name="name" id="storage-item-name" class="form-input" style="font-family:var(--font-mono)" placeholder="${isFolder ? "e.g. configs/prod" : "e.g. config.json or src/app.py"}" required autofocus />
+          ${subpath ? `<div style="font-size:11px;color:var(--text-muted);margin-top:4px">Created inside: <code>${esc(subpath)}/</code></div>` : ""}
+        </div>
+      </form>
+    `,
+    footerHtml: `
+      <button class="btn btn-secondary" id="st-item-cancel">Cancel</button>
+      <button class="btn btn-primary" id="st-item-ok">${isFolder ? "Create Folder" : "Create & Edit"}</button>
+    `,
+    onMount: () => {
+      document.getElementById("st-item-cancel")?.addEventListener("click", closeModal);
+      const submit = async () => {
+        const form = document.getElementById("storage-item-form");
+        if (!form.reportValidity()) return;
+        const raw = (document.getElementById("storage-item-name")?.value || "").trim().replace(/^\/+|\/+$/g, "");
+        if (!raw) return;
+        const full = subpath ? `${subpath}/${raw}` : raw;
+        try {
+          closeModal();
+          await onConfirm(full);
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      };
+      document.getElementById("st-item-ok")?.addEventListener("click", submit);
+      document.getElementById("storage-item-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        submit();
+      });
+    },
+  });
+}
+
+export function openRenameStorageModal({ currentPath, onConfirm }) {
+  mountModal({
+    title: "Rename / Move Item",
+    bodyHtml: `
+      <form id="storage-rename-form" class="form-grid">
+        <div class="form-field full">
+          <label class="form-label">New Relative Path</label>
+          <input name="new_path" id="storage-rename-input" class="form-input" style="font-family:var(--font-mono)" value="${esc(currentPath)}" required autofocus />
+          <div style="font-size:11px;color:var(--text-muted);margin-top:4px">Current: <code>${esc(currentPath)}</code></div>
+        </div>
+      </form>
+    `,
+    footerHtml: `
+      <button class="btn btn-secondary" id="st-ren-cancel">Cancel</button>
+      <button class="btn btn-primary" id="st-ren-ok">Rename</button>
+    `,
+    onMount: () => {
+      document.getElementById("st-ren-cancel")?.addEventListener("click", closeModal);
+      const submit = async () => {
+        const form = document.getElementById("storage-rename-form");
+        if (!form.reportValidity()) return;
+        const np = (document.getElementById("storage-rename-input")?.value || "").trim();
+        if (!np || np === currentPath) {
+          closeModal();
+          return;
+        }
+        try {
+          closeModal();
+          await onConfirm(np);
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      };
+      document.getElementById("st-ren-ok")?.addEventListener("click", submit);
+      document.getElementById("storage-rename-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        submit();
+      });
+    },
+  });
+}

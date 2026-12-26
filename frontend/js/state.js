@@ -32,6 +32,9 @@ export const state = {
   // Project explorer state
   projectKindFilter: "All",
   projectFiles: null,
+  projectSubpath: "",
+  editingFile: null,
+  savingFile: false,
 
   // Sidebar organization state
   collapsedSections: {

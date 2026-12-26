@@ -5,9 +5,25 @@ from __future__ import annotations
 from typing import Any, Dict, List, Tuple
 
 
-APP_VERSION = "2.3.0"
+APP_VERSION = "2.3.1"
 
 RELEASES: List[Dict[str, Any]] = [
+    {
+        "version": "2.3.1",
+        "date": "2026-12-26",
+        "title": "PRO+ Interactive Local & Cloud Storage File Editor",
+        "summary": (
+            "Unlocks full in-app editing for local project folders and cloud storage buckets on PRO & MAX: "
+            "browse subfolders, create files & folders, edit & save text/code/config with Ctrl+S, upload, "
+            "rename/move, and delete — supporting Local Disk, Live S3/Cloudflare R2 (SigV4), Live Supabase "
+            "Storage, and E2EE Synced Cloud Bucket Workspaces."
+        ),
+        "changes": [
+            {"type": "new", "text": "PRO+ Interactive File Manager & Code Editor: drill into subfolders with breadcrumbs, create new files/folders, edit text/JSON/YAML/code with unsaved indicator & Ctrl+S save, upload files (up to 10 MB), rename/move, and delete."},
+            {"type": "new", "text": "Real Cloud Storage Drivers: pure-stdlib AWS SigV4 client for S3 / Cloudflare R2 / MinIO and REST client for Supabase Storage when linked keys are attached — plus an E2EE-synced virtual cloud bucket workspace (`cloud_objects`) when working offline."},
+            {"type": "improved", "text": "Strict Path Containment & Entitlements: all local paths reject traversal (`..`) and escapes outside project root; file read/write/upload/mkdir/rename/delete endpoints return HTTP 402 below PRO."},
+        ],
+    },
     {
         "version": "2.3.0",
         "date": "2026-12-25",

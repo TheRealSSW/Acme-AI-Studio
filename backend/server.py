@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
-from backend import ai_engine, billing, db_studio, passwords as password_tools, playground, security_tools, workflows_engine
+from backend import ai_engine, billing, db_studio, passwords as password_tools, playground, security_tools, storage_editor, workflows_engine
 from backend.cloud_sync import CloudSyncManager
 from backend.crypto import VaultError, VaultLockedError
 from backend.db import DevFlowStore
@@ -741,24 +741,47 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
                         pid, action = parts[1], parts[2]
                         proj = store.get_project(pid)
                         if method == "GET" and action == "files":
-                            if proj["kind"] == "cloud":
-                                self._send_json(
-                                    {
-                                        "exists": True,
-                                        "path": proj["path_or_bucket"],
-                                        "is_cloud": True,
-                                        "entries": [
-                                            {"name": "checkpoints/", "is_dir": True, "size": 0},
-                                            {"name": "embeddings/", "is_dir": True, "size": 0},
-                                            {"name": "snapshots/", "is_dir": True, "size": 0},
-                                            {"name": "manifest.json", "is_dir": False, "size": 1842},
-                                            {"name": "latest-weights.safetensors", "is_dir": False, "size": 48200120},
-                                        ],
-                                        "note": f"Cloud bucket preview ({proj['provider']} · {proj['region'] or 'global'})",
-                                    }
-                                )
-                            else:
-                                self._send_json(_list_directory_entries(proj["path_or_bucket"]))
+                            subpath = qs.get("path", [""])[0]
+                            self._send_json(store.list_project_storage(pid, subpath))
+                            return
+                        if method == "GET" and action == "file":
+                            store.require_feature("storage_editor")
+                            rel = qs.get("path", [""])[0]
+                            try:
+                                self._send_json(store.read_project_file(pid, rel))
+                            except FileNotFoundError as exc:
+                                self._send_json({"error": str(exc)}, 404)
+                            return
+                        if method == "PUT" and action == "file":
+                            store.require_feature("storage_editor")
+                            body = self._read_json()
+                            self._send_json(store.write_project_file(pid, body.get("path", ""), body.get("content", "")))
+                            return
+                        if method == "DELETE" and action == "file":
+                            store.require_feature("storage_editor")
+                            rel = qs.get("path", [""])[0]
+                            try:
+                                self._send_json(store.delete_project_storage(pid, rel))
+                            except FileNotFoundError as exc:
+                                self._send_json({"error": str(exc)}, 404)
+                            return
+                        if method == "POST" and action == "mkdir":
+                            store.require_feature("storage_editor")
+                            body = self._read_json()
+                            self._send_json(store.mkdir_project_storage(pid, body.get("path", "")), 201)
+                            return
+                        if method == "POST" and action == "rename":
+                            store.require_feature("storage_editor")
+                            body = self._read_json()
+                            try:
+                                self._send_json(store.rename_project_storage(pid, body.get("old_path", ""), body.get("new_path", "")))
+                            except FileNotFoundError as exc:
+                                self._send_json({"error": str(exc)}, 404)
+                            return
+                        if method == "POST" and action == "upload":
+                            store.require_feature("storage_editor")
+                            body = self._read_json()
+                            self._send_json(store.upload_project_file(pid, body.get("path", ""), body.get("content_base64", "")), 201)
                             return
                         if method == "GET" and action == "env-export":
                             env_text = store.export_env(project_id=pid)

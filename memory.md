@@ -8,7 +8,7 @@ Persistent chronological record of all major engineering actions, design decisio
 
 - **App Name**: Acme AI Studio (cross-platform API Key, Database, Project & Cloud Storage Workflow Manager)
 - **Target Platforms**: Windows, macOS, Linux (zero-dependency Python 3.9+ backend + optional Electron packager for `.exe` / `.dmg` / `.AppImage` / `.deb`)
-- **Current Version**: `v2.3.0`
+- **Current Version**: `v2.3.1`
 - **Security Model**: Local SQLite database (`data/devflow.db`) with authenticated Encrypt-then-MAC stream encryption (`SHA-256` keystream + `HMAC-SHA256`, format `v1:<nonce>:<ciphertext>:<mac>`) keyed by `data/.vault.key`. HTTP API bound strictly to `127.0.0.1`.
 - **UI Philosophy**: Deeper matte charcoal-obsidian desktop interface (`#0d0f14` canvas) with refined steel-blue accents (`#385282`), no synthetic macOS traffic-lights bar, clean organized page headers, and full runtime customization.
 
@@ -40,6 +40,11 @@ Persistent chronological record of all major engineering actions, design decisio
 ---
 
 ## Chronological Action Log
+
+### `v2.3.1` — 2026-12-26 (PRO+ Interactive Local & Cloud Storage File Editor)
+- **Entitlements (`backend/entitlements.py`)**: Added `storage_editor` feature gated to **PRO and MAX** (`Free`/`PLUS` return HTTP `402` on file edit endpoints).
+- **Pure-stdlib Storage Engine (`backend/storage_editor.py`, `backend/db.py`, `backend/server.py`)**: Full local disk CRUD with strict path-traversal containment, AWS SigV4 pure-stdlib client for S3 / Cloudflare R2 / MinIO, Supabase Storage REST client, and E2EE-synced `cloud_objects` virtual cloud bucket workspace fallback. Added `/api/projects/<id>/{file,mkdir,rename,upload}` endpoints and wired `cloud_objects` into `export_full_snapshot()` / `apply_full_snapshot()`.
+- **File Manager & In-App Code Editor UI (`frontend/js/views/projects.js`, `modals.js`, `api.js`, `state.js`, `app.js`, `styles.css`)**: Subfolder breadcrumbs, `New File`, `New Folder`, `Upload` (up to 10 MB), `Rename/Move`, `Delete` (with obsidian confirm modal), mode pill (`Local Disk`, `Live S3 / R2`, `Live Supabase`, `Synced Cloud Bucket`), and dark monospace editor with unsaved indicator & `Ctrl+S` save.
 
 ### `v2.3.0` — 2026-12-25 (Generous Free Tier, Home Dashboard, Notes/SSH Vault, HIBP Breach Check, Real Workflows & Browser Extension)
 - **Generous Free Tier (`backend/entitlements.py`, `backend/db.py`, `backend/server.py`, `frontend/js/app.js`)**: Added `FREE_LIMITS = {"max_keys": 15, "max_local_projects": 2}`; Free users can now create/edit/rotate up to 15 API keys/PATs and 2 local projects (plus unlimited Passwords, Live 2FA, Breach Check, Secure Notes, SSH Keys, Real Workflows & Browser Extension). Cloud buckets & >2 local projects require PLUS+; >15 keys require PRO+.

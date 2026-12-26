@@ -135,7 +135,20 @@ export const api = {
   createProject: (data) => request("/api/projects", { method: "POST", body: data }),
   updateProject: (id, data) => request(`/api/projects/${encodeURIComponent(id)}`, { method: "PUT", body: data }),
   deleteProject: (id) => request(`/api/projects/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  listProjectFiles: (id) => request(`/api/projects/${encodeURIComponent(id)}/files`),
+  listProjectFiles: (id, subpath = "") =>
+    request(`/api/projects/${encodeURIComponent(id)}/files${subpath ? `?path=${encodeURIComponent(subpath)}` : ""}`),
+  readProjectFile: (id, relPath) =>
+    request(`/api/projects/${encodeURIComponent(id)}/file?path=${encodeURIComponent(relPath)}`),
+  writeProjectFile: (id, relPath, content) =>
+    request(`/api/projects/${encodeURIComponent(id)}/file`, { method: "PUT", body: { path: relPath, content } }),
+  deleteProjectFile: (id, relPath) =>
+    request(`/api/projects/${encodeURIComponent(id)}/file?path=${encodeURIComponent(relPath)}`, { method: "DELETE" }),
+  mkdirProject: (id, relPath) =>
+    request(`/api/projects/${encodeURIComponent(id)}/mkdir`, { method: "POST", body: { path: relPath } }),
+  renameProjectItem: (id, oldPath, newPath) =>
+    request(`/api/projects/${encodeURIComponent(id)}/rename`, { method: "POST", body: { old_path: oldPath, new_path: newPath } }),
+  uploadProjectFile: (id, relPath, contentBase64) =>
+    request(`/api/projects/${encodeURIComponent(id)}/upload`, { method: "POST", body: { path: relPath, content_base64: contentBase64 } }),
   exportProjectEnv: (id) => request(`/api/projects/${encodeURIComponent(id)}/env-export`),
   openProjectOs: (id) => request(`/api/projects/${encodeURIComponent(id)}/open-os`, { method: "POST" }),
 

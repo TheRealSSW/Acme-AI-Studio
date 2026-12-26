@@ -1,12 +1,24 @@
-// DevFlow Studio — Projects & Cloud Storage Manager view
+// Acme AI Studio — Projects & PRO+ Interactive Local / Cloud Storage File Manager & Editor
 
 import { providerIcon, uiIcon } from "../icons.js";
-import { esc, formatBytes, state } from "../state.js";
+import { esc, formatBytes, hasFeature, state } from "../state.js";
+
+function modeLabel(mode) {
+  return (
+    {
+      local: ["Local Disk", "#93c5fd"],
+      live_s3: ["Live S3 / R2", "#34d399"],
+      live_supabase: ["Live Supabase", "#34d399"],
+      cloud_workspace: ["Synced Cloud Bucket", "#c4b5fd"],
+    }[mode] || ["Storage", "#93c5fd"]
+  );
+}
 
 export function renderProjectsView() {
   const projects = state.data?.projects || [];
   const dbs = state.data?.databases || [];
   const keys = state.data?.api_keys || [];
+  const canEditStorage = hasFeature("storage_editor");
   const filtered =
     state.projectKindFilter === "All"
       ? projects
@@ -40,7 +52,7 @@ export function renderProjectsView() {
           </div>
           <div class="resource-card-footer">
             <div style="display:flex;gap:6px">
-              <button class="btn btn-secondary btn-sm" data-action="select-project-view" data-id="${esc(p.id)}">Inspect</button>
+              <button class="btn btn-secondary btn-sm" data-action="select-project-view" data-id="${esc(p.id)}">Browse &amp; Edit</button>
               ${
                 p.kind === "local"
                   ? `<button class="btn btn-secondary btn-sm" data-action="export-project-env" data-id="${esc(p.id)}">${uiIcon("download", 11)} .env</button>`
@@ -66,19 +78,65 @@ export function renderProjectsView() {
   if (selected) {
     const linkedDbs = dbs.filter((d) => selected.linked_db_ids.includes(d.id));
     const linkedKeys = keys.filter((k) => selected.linked_key_ids.includes(k.id));
-    const files = state.projectFiles?.entries || [];
+    const pf = state.projectFiles || { entries: [], subpath: "", mode: selected.kind === "cloud" ? "cloud_workspace" : "local" };
+    const files = pf.entries || [];
+    const subpath = pf.subpath || state.projectSubpath || "";
+    const [mLabel, mColor] = modeLabel(pf.mode || (selected.kind === "cloud" ? "cloud_workspace" : "local"));
+    const subParts = subpath ? subpath.split("/").filter(Boolean) : [];
+    const proBadge = canEditStorage ? "" : `<span class="storage-pro-pill">PRO</span>`;
+
+    const crumbsHtml = [
+      `<button class="storage-crumb" data-action="open-storage-dir" data-path="">root</button>`,
+      ...subParts.map((part, i) => {
+        const p = subParts.slice(0, i + 1).join("/");
+        return `<span class="storage-crumb-sep">/</span><button class="storage-crumb" data-action="open-storage-dir" data-path="${esc(p)}">${esc(part)}</button>`;
+      }),
+    ].join("");
+
+    const ed = state.editingFile && state.editingFile.projectId === selected.id ? state.editingFile : null;
+    const isDirty = ed && !ed.isBinary && ed.content !== ed.originalContent;
+
+    const editorHtml = ed
+      ? `<div class="storage-editor-panel">
+          <div class="storage-editor-head">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0">
+              ${uiIcon("fileCode", 14)}
+              <code style="font-size:12px;color:#eef2fa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(ed.relPath)}</code>
+              <span id="storage-dirty-badge" class="storage-dirty-pill" style="display:${isDirty ? "inline-flex" : "none"}">● Modified</span>
+              ${ed.truncated ? `<span class="tag-pill" style="color:#f5be52">Truncated at 512 KB</span>` : ""}
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0">
+              ${
+                !ed.isBinary
+                  ? `<button class="btn btn-secondary btn-sm" data-action="revert-storage-file">Revert</button>
+                     <button class="btn btn-primary btn-sm" id="storage-save-btn" data-action="save-storage-file" ${state.savingFile ? "disabled" : ""}>${uiIcon("check", 12)} ${state.savingFile ? "Saving…" : "Save (Ctrl+S)"}</button>`
+                  : ""
+              }
+              <button class="btn-icon" data-action="close-storage-file" title="Close editor">${uiIcon("x", 14)}</button>
+            </div>
+          </div>
+          ${
+            ed.isBinary
+              ? `<div style="padding:18px;font-size:12px;color:var(--text-muted)">Binary file (${formatBytes(ed.size)}) — cannot be edited as plain text in-app. You can replace it via Upload or delete it.</div>`
+              : `<textarea id="storage-file-editor" class="storage-editor-textarea" spellcheck="false">${esc(ed.content)}</textarea>`
+          }
+        </div>`
+      : "";
 
     explorerHtml = `
       <div class="resource-card" style="margin-top:18px;gap:14px">
         <div class="view-header" style="margin-bottom:0">
-          <div style="display:flex;align-items:center;gap:10px">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0">
             ${selected.kind === "cloud" ? providerIcon(selected.provider, 22) : uiIcon("folderOpen", 20)}
-            <div>
-              <div class="view-title">${esc(selected.name)}</div>
+            <div style="min-width:0">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <div class="view-title">${esc(selected.name)}</div>
+                <span class="tag-pill" style="color:${mColor};border-color:${mColor}44;background:${mColor}14">${esc(mLabel)}</span>
+              </div>
               <div class="resource-card-meta">${esc(selected.path_or_bucket)}</div>
             </div>
           </div>
-          <div style="display:flex;gap:8px">
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${
               selected.kind === "local"
                 ? `<button class="btn btn-secondary btn-sm" data-action="open-project-os" data-id="${esc(selected.id)}">${uiIcon("external", 12)} Open Folder</button>
@@ -114,19 +172,50 @@ export function renderProjectsView() {
         </div>
 
         <div>
-          <div class="form-label" style="margin-bottom:6px">${selected.kind === "cloud" ? "Bucket Objects Preview" : "Directory Contents"}</div>
-          ${state.projectFiles?.note ? `<div style="font-size:11px;color:var(--text-muted);margin-bottom:6px">${esc(state.projectFiles.note)}</div>` : ""}
+          <div class="storage-toolbar">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0">
+              ${subpath ? `<button class="btn btn-secondary btn-sm" data-action="storage-up" title="Go up one folder">↑ Up</button>` : ""}
+              <div class="storage-crumbs">${crumbsHtml}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <button class="btn btn-secondary btn-sm" data-action="new-storage-file">${uiIcon("plus", 11)} New File ${proBadge}</button>
+              <button class="btn btn-secondary btn-sm" data-action="new-storage-folder">${uiIcon("folder", 11)} New Folder ${proBadge}</button>
+              <button class="btn btn-secondary btn-sm" data-action="upload-storage-file">${uiIcon("upload", 11)} Upload ${proBadge}</button>
+              <button class="btn-icon" data-action="storage-refresh" title="Refresh listing">${uiIcon("refresh", 13)}</button>
+              <input type="file" id="storage-hidden-upload" style="display:none" />
+            </div>
+          </div>
+          ${pf.note ? `<div style="font-size:11px;color:var(--text-muted);margin:6px 0">${esc(pf.note)}</div>` : ""}
           <div class="file-list">
             ${
               files.length
-                ? files.slice(0, 14).map((f) => `<div class="file-row">
-                    <span class="file-row-left">${uiIcon(f.is_dir ? "folder" : "file", 14)} ${esc(f.name)}</span>
-                    <span class="file-row-size">${f.is_dir ? "Folder" : formatBytes(f.size)}</span>
-                  </div>`).join("")
-                : `<div class="file-row" style="color:var(--text-muted)">Directory is empty</div>`
+                ? files
+                    .map((f) => {
+                      const rp = f.rel_path || f.name;
+                      return `<div class="file-row storage-item-row">
+                        <button class="storage-item-open" data-action="${f.is_dir ? "open-storage-dir" : "open-storage-file"}" data-path="${esc(rp)}">
+                          ${uiIcon(f.is_dir ? "folder" : "fileCode", 14)}
+                          <span>${esc(f.name)}</span>
+                        </button>
+                        <div class="storage-item-meta">
+                          <span class="file-row-size">${f.is_dir ? "Folder" : formatBytes(f.size)}</span>
+                          ${
+                            !f.is_dir
+                              ? `<button class="btn-icon" data-action="open-storage-file" data-path="${esc(rp)}" title="Edit file (PRO+)">${uiIcon("pencil", 12)}</button>`
+                              : ""
+                          }
+                          <button class="btn-icon" data-action="rename-storage-item" data-path="${esc(rp)}" title="Rename / move (PRO+)">${uiIcon("refresh", 12)}</button>
+                          <button class="btn-icon" data-action="delete-storage-item" data-path="${esc(rp)}" data-is-dir="${f.is_dir ? "1" : "0"}" title="Delete (PRO+)">${uiIcon("trash", 12)}</button>
+                        </div>
+                      </div>`;
+                    })
+                    .join("")
+                : `<div class="file-row" style="color:var(--text-muted)">Empty — use <strong>New File</strong>, <strong>New Folder</strong>, or <strong>Upload</strong> (PRO+) to add items.</div>`
             }
           </div>
         </div>
+
+        ${editorHtml}
       </div>
     `;
   }
@@ -134,8 +223,8 @@ export function renderProjectsView() {
   return `
     <div class="view-header">
       <div>
-        <div class="view-title">Projects & Cloud Storage</div>
-        <div class="view-subtitle">Organize local code directories, mount S3 / GCS / Supabase / Azure buckets, and export project .env files</div>
+        <div class="view-title">Projects &amp; Cloud Storage</div>
+        <div class="view-subtitle">Browse and edit local directories &amp; cloud buckets (S3/R2 SigV4, Supabase, or E2EE synced workspace) — in-app file editing is unlocked on <strong>PRO &amp; MAX</strong></div>
       </div>
       <div style="display:flex;gap:8px">
         <button class="btn btn-secondary" data-action="open-add-cloud">${uiIcon("cloud", 14)} Mount Cloud Storage</button>
@@ -156,7 +245,7 @@ export function renderProjectsView() {
             <div class="empty-vault">
               <div class="empty-vault-icon">${uiIcon("folder", 22)}</div>
               <div class="empty-vault-title">No projects or cloud buckets linked yet</div>
-              <div class="empty-vault-desc">Link local project folders with the native OS picker or mount AWS S3, Google Cloud, Supabase, and Azure storage buckets — then attach your DBs and API keys to export project-scoped .env files.</div>
+              <div class="empty-vault-desc">Link local project folders with the native OS picker or mount AWS S3, Cloudflare R2, Google Cloud, Supabase, and Azure storage buckets — then browse, create, edit, upload, rename &amp; delete files directly in-app on PRO &amp; MAX.</div>
               <div class="empty-vault-actions">
                 <button class="btn btn-primary" data-action="open-add-project">${uiIcon("plus", 13)} Link Local Folder</button>
                 <button class="btn btn-secondary" data-action="open-add-cloud">${uiIcon("cloud", 13)} Mount Cloud Storage</button>

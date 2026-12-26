@@ -405,6 +405,21 @@ class DevFlowStore:
                     created_at TEXT NOT NULL,
                     FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
                 );
+
+                CREATE TABLE IF NOT EXISTS cloud_objects (
+                    id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    workspace_id TEXT NOT NULL,
+                    rel_path TEXT NOT NULL,
+                    is_dir INTEGER NOT NULL DEFAULT 0,
+                    content_text TEXT NOT NULL DEFAULT '',
+                    size_bytes INTEGER NOT NULL DEFAULT 0,
+                    content_type TEXT NOT NULL DEFAULT 'text/plain',
+                    updated_at TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(project_id, rel_path),
+                    FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+                );
                 """
             )
 
@@ -475,6 +490,26 @@ class DevFlowStore:
                     "INSERT INTO settings (key, value) VALUES ('extension_token', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                     (secrets.token_hex(16),),
                 )
+
+            # Ensure cloud_objects table exists for upgraded databases
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS cloud_objects (
+                    id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    workspace_id TEXT NOT NULL,
+                    rel_path TEXT NOT NULL,
+                    is_dir INTEGER NOT NULL DEFAULT 0,
+                    content_text TEXT NOT NULL DEFAULT '',
+                    size_bytes INTEGER NOT NULL DEFAULT 0,
+                    content_type TEXT NOT NULL DEFAULT 'text/plain',
+                    updated_at TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(project_id, rel_path),
+                    FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+                )
+                """
+            )
 
     DEFAULT_SETTINGS = {
         "sync_status": "Online",
@@ -1578,6 +1613,246 @@ class DevFlowStore:
         self.log_activity(existing["workspace_id"], "project", "Unlinked", existing["name"], "Removed from workspace", "warning")
 
     # ------------------------------------------------------------------
+    # PRO+ Interactive Local & Cloud Storage File Manager / Editor
+    # ------------------------------------------------------------------
+    def _virtual_cloud_list(self, proj: Dict[str, Any], subpath: str = "") -> Dict[str, Any]:
+        from backend import storage_editor as se
+        prefix = se.normalize_rel_path(subpath)
+        prefix_slash = f"{prefix}/" if prefix else ""
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT rel_path, is_dir, size_bytes, updated_at FROM cloud_objects WHERE project_id = ? ORDER BY is_dir DESC, rel_path ASC",
+                (proj["id"],),
+            ).fetchall()
+        seen_dirs: set[str] = set()
+        entries: List[Dict[str, Any]] = []
+        for r in rows:
+            rp = se.normalize_rel_path(r["rel_path"])
+            if not rp:
+                continue
+            if prefix_slash:
+                if not rp.startswith(prefix_slash):
+                    continue
+                rem = rp[len(prefix_slash):]
+            else:
+                rem = rp
+            if not rem:
+                continue
+            if "/" in rem:
+                dname = rem.split("/", 1)[0]
+                drel = f"{prefix_slash}{dname}"
+                if drel not in seen_dirs:
+                    seen_dirs.add(drel)
+                    entries.append({"name": dname, "rel_path": drel, "is_dir": True, "size": 0, "modified": r["updated_at"] or ""})
+            elif int(r["is_dir"] or 0):
+                if rp not in seen_dirs:
+                    seen_dirs.add(rp)
+                    entries.append({"name": rem, "rel_path": rp, "is_dir": True, "size": 0, "modified": r["updated_at"] or ""})
+            else:
+                entries.append({"name": rem, "rel_path": rp, "is_dir": False, "size": int(r["size_bytes"] or 0), "modified": r["updated_at"] or ""})
+        entries.sort(key=lambda x: (not x["is_dir"], x["name"].lower()))
+        return {
+            "exists": True,
+            "path": proj["path_or_bucket"] or proj["name"],
+            "subpath": prefix,
+            "is_cloud": True,
+            "mode": "cloud_workspace",
+            "entries": entries,
+            "note": f"Synced Cloud Bucket Workspace ({proj['provider']} · link an S3/R2/Supabase API key for live remote bucket sync)",
+        }
+
+    def list_project_storage(self, pid: str, subpath: str = "") -> Dict[str, Any]:
+        from backend import storage_editor as se
+        proj = self.get_project(pid)
+        if proj["kind"] != "cloud":
+            return se.list_local_dir(proj["path_or_bucket"], subpath)
+        driver, cfg = se.resolve_live_cloud_driver(self, proj)
+        if driver == "live_s3" and cfg:
+            return se.s3_list_objects(cfg, subpath)
+        if driver == "live_supabase" and cfg:
+            return se.supabase_list_objects(cfg, subpath)
+        return self._virtual_cloud_list(proj, subpath)
+
+    def read_project_file(self, pid: str, rel_path: str) -> Dict[str, Any]:
+        from backend import storage_editor as se
+        proj = self.get_project(pid)
+        rel = se.normalize_rel_path(rel_path)
+        if not rel:
+            raise ValueError("File path is required.")
+        if proj["kind"] != "cloud":
+            return se.read_local_file(proj["path_or_bucket"], rel)
+        driver, cfg = se.resolve_live_cloud_driver(self, proj)
+        if driver == "live_s3" and cfg:
+            return se.s3_read_object(cfg, rel)
+        if driver == "live_supabase" and cfg:
+            return se.supabase_read_object(cfg, rel)
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT rel_path, content_text, size_bytes, updated_at FROM cloud_objects WHERE project_id = ? AND rel_path = ? AND is_dir = 0",
+                (pid, rel),
+            ).fetchone()
+        if not row:
+            raise KeyError(f"Cloud object not found: {rel}")
+        return {
+            "rel_path": row["rel_path"],
+            "content": row["content_text"] or "",
+            "size": int(row["size_bytes"] or 0),
+            "is_binary": False,
+            "truncated": False,
+            "modified": row["updated_at"] or "",
+            "mode": "cloud_workspace",
+        }
+
+    def write_project_file(self, pid: str, rel_path: str, content: str) -> Dict[str, Any]:
+        from backend import storage_editor as se
+        proj = self.get_project(pid)
+        rel = se.normalize_rel_path(rel_path)
+        if not rel:
+            raise ValueError("File path is required.")
+        text = content if content is not None else ""
+        data = text.encode("utf-8")
+        if proj["kind"] != "cloud":
+            res = se.write_local_file(proj["path_or_bucket"], rel, text)
+        else:
+            driver, cfg = se.resolve_live_cloud_driver(self, proj)
+            if driver == "live_s3" and cfg:
+                res = se.s3_put_object(cfg, rel, data)
+            elif driver == "live_supabase" and cfg:
+                res = se.supabase_put_object(cfg, rel, data)
+            else:
+                now = utc_now_iso()
+                with self._lock, self._connect() as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO cloud_objects (id, project_id, workspace_id, rel_path, is_dir, content_text, size_bytes, content_type, updated_at, created_at)
+                        VALUES (?, ?, ?, ?, 0, ?, ?, 'text/plain', ?, ?)
+                        ON CONFLICT(project_id, rel_path) DO UPDATE SET
+                            is_dir = 0, content_text = excluded.content_text, size_bytes = excluded.size_bytes, updated_at = excluded.updated_at
+                        """,
+                        (new_id("cobj"), pid, proj["workspace_id"], rel, text, len(data), now, now),
+                    )
+                res = {"ok": True, "rel_path": rel, "size": len(data), "mode": "cloud_workspace"}
+        self.log_activity(proj["workspace_id"], "storage", "Saved File", f"{proj['name']}/{rel}", f"{res['size']} bytes ({res['mode']})", "success")
+        return res
+
+    def upload_project_file(self, pid: str, rel_path: str, content_base64: str) -> Dict[str, Any]:
+        import base64 as _b64
+        from backend import storage_editor as se
+        proj = self.get_project(pid)
+        rel = se.normalize_rel_path(rel_path)
+        if not rel:
+            raise ValueError("Upload path is required.")
+        try:
+            raw = _b64.b64decode(content_base64 or "", validate=False)
+        except Exception as exc:
+            raise ValueError("Invalid base64 upload payload.") from exc
+        if len(raw) > se.MAX_UPLOAD_BYTES:
+            raise ValueError("File exceeds 10 MB upload limit.")
+        if proj["kind"] != "cloud":
+            res = se.upload_local_file(proj["path_or_bucket"], rel, raw)
+        else:
+            driver, cfg = se.resolve_live_cloud_driver(self, proj)
+            if driver == "live_s3" and cfg:
+                res = se.s3_put_object(cfg, rel, raw)
+            elif driver == "live_supabase" and cfg:
+                res = se.supabase_put_object(cfg, rel, raw)
+            else:
+                if se._is_probably_binary(raw):
+                    raise ValueError("Binary uploads to Cloud Bucket require linking a live S3/R2 or Supabase API key (text/JSON/YAML supported in Synced Workspace).")
+                return self.write_project_file(pid, rel, raw.decode("utf-8", errors="replace"))
+        self.log_activity(proj["workspace_id"], "storage", "Uploaded", f"{proj['name']}/{rel}", f"{len(raw)} bytes ({res['mode']})", "success")
+        return res
+
+    def mkdir_project_storage(self, pid: str, rel_path: str) -> Dict[str, Any]:
+        from backend import storage_editor as se
+        proj = self.get_project(pid)
+        rel = se.normalize_rel_path(rel_path)
+        if not rel:
+            raise ValueError("Folder path is required.")
+        if proj["kind"] != "cloud":
+            res = se.mkdir_local(proj["path_or_bucket"], rel)
+        else:
+            driver, cfg = se.resolve_live_cloud_driver(self, proj)
+            if driver == "live_s3" and cfg:
+                res = se.s3_put_object(cfg, f"{rel}/", b"")
+            elif driver == "live_supabase" and cfg:
+                res = se.supabase_put_object(cfg, f"{rel}/.emptyFolderPlaceholder", b"")
+            else:
+                now = utc_now_iso()
+                with self._lock, self._connect() as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO cloud_objects (id, project_id, workspace_id, rel_path, is_dir, content_text, size_bytes, content_type, updated_at, created_at)
+                        VALUES (?, ?, ?, ?, 1, '', 0, 'inode/directory', ?, ?)
+                        ON CONFLICT(project_id, rel_path) DO NOTHING
+                        """,
+                        (new_id("cobj"), pid, proj["workspace_id"], rel, now, now),
+                    )
+                res = {"ok": True, "rel_path": rel, "mode": "cloud_workspace"}
+        self.log_activity(proj["workspace_id"], "storage", "Created Folder", f"{proj['name']}/{rel}", res["mode"], "success")
+        return res
+
+    def rename_project_storage(self, pid: str, old_path: str, new_path: str) -> Dict[str, Any]:
+        from backend import storage_editor as se
+        proj = self.get_project(pid)
+        orel = se.normalize_rel_path(old_path)
+        nrel = se.normalize_rel_path(new_path)
+        if not orel or not nrel:
+            raise ValueError("Both old_path and new_path are required.")
+        if proj["kind"] != "cloud":
+            res = se.rename_local(proj["path_or_bucket"], orel, nrel)
+        else:
+            driver, cfg = se.resolve_live_cloud_driver(self, proj)
+            if driver == "live_s3" and cfg:
+                res = se.s3_rename_object(cfg, orel, nrel)
+            elif driver == "live_supabase" and cfg:
+                existing = se.supabase_read_object(cfg, orel)
+                se.supabase_put_object(cfg, nrel, (existing["content"] or "").encode("utf-8"))
+                se.supabase_delete_object(cfg, orel)
+                res = {"ok": True, "old_path": orel, "new_path": nrel, "mode": "live_supabase"}
+            else:
+                now = utc_now_iso()
+                with self._lock, self._connect() as conn:
+                    rows = conn.execute(
+                        "SELECT id, rel_path FROM cloud_objects WHERE project_id = ? AND (rel_path = ? OR rel_path LIKE ?)",
+                        (pid, orel, f"{orel}/%"),
+                    ).fetchall()
+                    if not rows:
+                        raise KeyError(f"Cloud item not found: {orel}")
+                    for r in rows:
+                        updated = nrel + r["rel_path"][len(orel):]
+                        conn.execute("UPDATE cloud_objects SET rel_path = ?, updated_at = ? WHERE id = ?", (updated, now, r["id"]))
+                res = {"ok": True, "old_path": orel, "new_path": nrel, "mode": "cloud_workspace"}
+        self.log_activity(proj["workspace_id"], "storage", "Renamed", f"{proj['name']}/{orel}", f"→ {nrel}", "info")
+        return res
+
+    def delete_project_storage(self, pid: str, rel_path: str) -> Dict[str, Any]:
+        from backend import storage_editor as se
+        proj = self.get_project(pid)
+        rel = se.normalize_rel_path(rel_path)
+        if not rel:
+            raise ValueError("Path is required.")
+        if proj["kind"] != "cloud":
+            res = se.delete_local(proj["path_or_bucket"], rel)
+        else:
+            driver, cfg = se.resolve_live_cloud_driver(self, proj)
+            if driver == "live_s3" and cfg:
+                res = se.s3_delete_object(cfg, rel)
+            elif driver == "live_supabase" and cfg:
+                res = se.supabase_delete_object(cfg, rel)
+            else:
+                with self._lock, self._connect() as conn:
+                    cur = conn.execute(
+                        "DELETE FROM cloud_objects WHERE project_id = ? AND (rel_path = ? OR rel_path LIKE ?)",
+                        (pid, rel, f"{rel}/%"),
+                    )
+                    if cur.rowcount == 0:
+                        raise KeyError(f"Cloud item not found: {rel}")
+                res = {"ok": True, "rel_path": rel, "mode": "cloud_workspace"}
+        self.log_activity(proj["workspace_id"], "storage", "Deleted", f"{proj['name']}/{rel}", res["mode"], "warning")
+        return res
+
+    # ------------------------------------------------------------------
     # Workflows CRUD
     # ------------------------------------------------------------------
     def create_workflow(self, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -1735,6 +2010,7 @@ class DevFlowStore:
                 item["password_plain"] = self.crypto.decrypt(enc_pw) if enc_pw else ""
                 databases.append(item)
             projects = [dict(r) for r in conn.execute("SELECT * FROM projects").fetchall()]
+            cloud_objects = [dict(r) for r in conn.execute("SELECT * FROM cloud_objects").fetchall()]
             workflows = [dict(r) for r in conn.execute("SELECT * FROM workflows").fetchall()]
             ai_accounts = []
             for r in conn.execute("SELECT * FROM ai_accounts").fetchall():
@@ -1763,6 +2039,7 @@ class DevFlowStore:
             "key_rotation_history": rotations,
             "databases": databases,
             "projects": projects,
+            "cloud_objects": cloud_objects,
             "workflows": workflows,
             "ai_accounts": ai_accounts,
             "ai_projects": ai_projects,
@@ -1889,6 +2166,23 @@ class DevFlowStore:
                         p.get("linked_db_ids_json", "[]"), p.get("linked_key_ids_json", "[]"),
                         p.get("linked_cloud_id", ""), p.get("tags_json", "[]"),
                         p.get("notes", ""), int(p.get("sort_order") or 100), p.get("created_at", now),
+                    ),
+                )
+
+            cloud_objects = payload.get("cloud_objects") or []
+            for co in cloud_objects:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO cloud_objects (
+                        id, project_id, workspace_id, rel_path, is_dir, content_text,
+                        size_bytes, content_type, updated_at, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        co["id"], co["project_id"], co.get("workspace_id") or fallback_ws_id,
+                        co["rel_path"], int(co.get("is_dir") or 0), co.get("content_text", ""),
+                        int(co.get("size_bytes") or 0), co.get("content_type", "text/plain"),
+                        co.get("updated_at", now), co.get("created_at", now),
                     ),
                 )
 

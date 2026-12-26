@@ -32,6 +32,7 @@ FEATURE_MIN_TIER: Dict[str, str] = {
     "one_time_share": "PLUS",
     "scheduled_health_pings": "PLUS",
     # PRO tier and above
+    "storage_editor": "PRO",
     "edit_api_keys": "PRO",
     "api_playground": "PRO",
     "floating_windows": "PRO",
@@ -59,6 +60,7 @@ FEATURE_LABELS: Dict[str, str] = {
     "one_time_share": "Encrypted One-Time Share Links",
     "scheduled_health_pings": "Scheduled Health Pings",
     "edit_api_keys": "Unlimited API Keys / PATs (Free includes up to 15)",
+    "storage_editor": "Interactive Local & Cloud Storage File Editor",
     "api_playground": "API Playground & Request Inspector",
     "floating_windows": "Floating Mini AI & Pop-out Windows",
     "security_scanner": "Security Center & Repo Secret Scanner",
@@ -204,6 +206,14 @@ COMPARISON_ROWS: List[Dict[str, Any]] = [
         "label": "Quick-Copy Spotlight + Analytics + Snippets",
         "tooltip": "Ctrl+Shift+Space overlay, auto-clearing clipboard, spend/entropy dashboard, and curl/Python/Node/Go snippets.",
         "tiers": {"Free": False, "PLUS": True, "PRO": True, "MAX": True},
+    },
+    {
+        "id": "storage_editor",
+        "icon": "fileCode",
+        "color": "#34d399",
+        "label": "Edit Local Folders & Cloud Storage Files In-App",
+        "tooltip": "Create, edit, save, upload, rename & delete files and folders inside local project directories and cloud buckets (S3/R2 SigV4, Supabase, or E2EE synced bucket workspace).",
+        "tiers": {"Free": False, "PLUS": False, "PRO": True, "MAX": True},
     },
     {
         "id": "edit_keys",

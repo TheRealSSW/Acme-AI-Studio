@@ -1,6 +1,6 @@
 {
   "name": "acme-ai-studio",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Cross-platform API Key, Database, Project & Cloud Storage Workflow Manager",
   "main": "main.js",
   "scripts": {
