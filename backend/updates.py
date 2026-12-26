@@ -5,9 +5,24 @@ from __future__ import annotations
 from typing import Any, Dict, List, Tuple
 
 
-APP_VERSION = "2.3.1"
+APP_VERSION = "2.3.2"
 
 RELEASES: List[Dict[str, Any]] = [
+    {
+        "version": "2.3.2",
+        "date": "2026-12-26",
+        "title": "Obsidian IDE File Editor & v2.3 Stylesheet Fix",
+        "summary": (
+            "Fixes the unlinked v2.3 stylesheet so every Home Dashboard, Notes/SSH Vault, Breach Badge, "
+            "Live TOTP bar, Workflow Log, and Storage Editor style loads properly — and upgrades the PRO+ "
+            "file editor into a sleek dark obsidian IDE with synchronized line numbers, language detection, "
+            "Tab 2-space indent, Word Wrap, Format JSON, Fullscreen Expand, and a live Ln/Col status bar."
+        ),
+        "changes": [
+            {"type": "improved", "text": "Obsidian IDE File Editor: synchronized line-number gutter, language badge, Tab 2-space indent, Word Wrap toggle, 1-click Format JSON, Copy, Fullscreen Expand mode, dark scrollbars, and live Ln/Col/bytes status bar."},
+            {"type": "improved", "text": "Consolidated All v2.3 Styles into components.css: fixed orphaned frontend/styles.css so Home Dashboard, Notes/SSH Vault, Breach Badges, Live TOTP bars, Workflow Logs, and Storage Editor render in full obsidian polish."},
+        ],
+    },
     {
         "version": "2.3.1",
         "date": "2026-12-26",

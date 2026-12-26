@@ -1159,7 +1159,8 @@ function render() {
 
   const settings = state.data.settings || {};
   const WIDE_TABS = new Set(["home", "passwords", "notes", "plans", "analytics", "playground", "security", "teams", "workflows", "settings"]);
-  root.classList.toggle("hide-inspector", settings.show_inspector === "false" || WIDE_TABS.has(state.activeTab));
+  const hideForEditor = state.activeTab === "projects" && Boolean(state.editingFile);
+  root.classList.toggle("hide-inspector", settings.show_inspector === "false" || WIDE_TABS.has(state.activeTab) || hideForEditor);
 
   root.innerHTML = `
     <div class="shell-body">
@@ -1183,6 +1184,21 @@ function render() {
         next.setSelectionRange(selStart, selStart);
       }
     }
+  }
+  const edEl = document.getElementById("storage-file-editor");
+  const gutterEl = document.getElementById("storage-editor-gutter");
+  if (edEl && gutterEl) {
+    edEl.addEventListener("scroll", () => { gutterEl.scrollTop = edEl.scrollTop; });
+    const updateCursor = () => {
+      const posEl = document.getElementById("storage-cursor-pos");
+      if (!posEl) return;
+      const before = edEl.value.slice(0, edEl.selectionStart || 0);
+      const lines = before.split("\n");
+      posEl.textContent = `Ln ${lines.length}, Col ${lines[lines.length - 1].length + 1}`;
+    };
+    edEl.addEventListener("keyup", updateCursor);
+    edEl.addEventListener("click", updateCursor);
+    updateCursor();
   }
   syncEmbeddedView();
 }
@@ -2269,7 +2285,37 @@ document.addEventListener("click", async (e) => {
           if (!ok) return;
         }
         state.editingFile = null;
+        state.editorExpanded = false;
         render();
+        return;
+      }
+      case "toggle-editor-wrap": {
+        state.editorWordWrap = !state.editorWordWrap;
+        render();
+        return;
+      }
+      case "toggle-editor-expand": {
+        state.editorExpanded = !state.editorExpanded;
+        render();
+        return;
+      }
+      case "copy-editor-content": {
+        const area = document.getElementById("storage-file-editor");
+        const txt = area ? area.value : state.editingFile?.content || "";
+        await copyToClipboard(txt, "Copied file contents");
+        return;
+      }
+      case "format-editor-json": {
+        const area = document.getElementById("storage-file-editor");
+        const raw = area ? area.value : state.editingFile?.content || "";
+        try {
+          const pretty = JSON.stringify(JSON.parse(raw), null, 2);
+          if (state.editingFile) state.editingFile.content = pretty;
+          toast("Formatted JSON (2 spaces)");
+          render();
+        } catch (err) {
+          toast(`Invalid JSON: ${err.message}`, "error");
+        }
         return;
       }
       case "new-storage-file": {
@@ -3011,10 +3057,24 @@ document.addEventListener("input", async (e) => {
     render();
   } else if (e.target.id === "storage-file-editor") {
     if (state.editingFile) {
-      state.editingFile.content = e.target.value;
-      const dirty = state.editingFile.content !== state.editingFile.originalContent;
+      const val = e.target.value;
+      state.editingFile.content = val;
+      const dirty = val !== state.editingFile.originalContent;
       const badge = document.getElementById("storage-dirty-badge");
       if (badge) badge.style.display = dirty ? "inline-flex" : "none";
+      const gutter = document.getElementById("storage-editor-gutter");
+      const lines = val.split("\n");
+      if (gutter) {
+        gutter.textContent = Array.from({ length: Math.max(1, lines.length) }, (_, i) => i + 1).join("\n");
+        gutter.scrollTop = e.target.scrollTop;
+      }
+      const lineCnt = document.getElementById("storage-line-count");
+      if (lineCnt) lineCnt.textContent = `${Math.max(1, lines.length)} line${lines.length === 1 ? "" : "s"}`;
+      const posEl = document.getElementById("storage-cursor-pos");
+      if (posEl) {
+        const before = val.slice(0, e.target.selectionStart || 0).split("\n");
+        posEl.textContent = `Ln ${before.length}, Col ${before[before.length - 1].length + 1}`;
+      }
     }
   } else if (e.target.id === "db-row-search") {
     state.dbSearch = e.target.value;
@@ -3218,6 +3278,14 @@ document.addEventListener("keydown", (e) => {
   } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && e.target.id === "storage-file-editor") {
     e.preventDefault();
     document.getElementById("storage-save-btn")?.click();
+  } else if (e.key === "Tab" && e.target.id === "storage-file-editor") {
+    e.preventDefault();
+    const ta = e.target;
+    const start = ta.selectionStart || 0;
+    const end = ta.selectionEnd || 0;
+    ta.value = ta.value.slice(0, start) + "  " + ta.value.slice(end);
+    ta.selectionStart = ta.selectionEnd = start + 2;
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
   } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && e.target.id === "live-prompt-input") {
     e.preventDefault();
     const btn = document.getElementById("live-send-btn");

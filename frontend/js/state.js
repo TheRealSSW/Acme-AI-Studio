@@ -35,6 +35,8 @@ export const state = {
   projectSubpath: "",
   editingFile: null,
   savingFile: false,
+  editorWordWrap: false,
+  editorExpanded: false,
 
   // Sidebar organization state
   collapsedSections: {

@@ -1,4 +1,4 @@
-// Acme AI Studio — Projects & PRO+ Interactive Local / Cloud Storage File Manager & Editor
+// Acme AI Studio — Projects & PRO+ Interactive Local / Cloud Storage File Manager & Obsidian IDE Editor
 
 import { providerIcon, uiIcon } from "../icons.js";
 import { esc, formatBytes, hasFeature, state } from "../state.js";
@@ -12,6 +12,43 @@ function modeLabel(mode) {
       cloud_workspace: ["Synced Cloud Bucket", "#c4b5fd"],
     }[mode] || ["Storage", "#93c5fd"]
   );
+}
+
+function detectFileLang(relPath) {
+  const name = (relPath || "").split("/").pop().toLowerCase();
+  if (name === ".env" || name.startsWith(".env.")) return ["ENV", "#34d399"];
+  if (name === "dockerfile") return ["DOCKER", "#60a5fa"];
+  const ext = name.includes(".") ? name.split(".").pop() : "";
+  const map = {
+    js: ["JS", "#facc15"],
+    mjs: ["JS", "#facc15"],
+    cjs: ["JS", "#facc15"],
+    jsx: ["JSX", "#38bdf8"],
+    ts: ["TS", "#60a5fa"],
+    tsx: ["TSX", "#60a5fa"],
+    py: ["PY", "#4ade80"],
+    json: ["JSON", "#fbbf24"],
+    md: ["MD", "#a78bfa"],
+    yml: ["YAML", "#fb7185"],
+    yaml: ["YAML", "#fb7185"],
+    toml: ["TOML", "#fb923c"],
+    html: ["HTML", "#f97316"],
+    css: ["CSS", "#38bdf8"],
+    sql: ["SQL", "#2dd4bf"],
+    sh: ["SH", "#4ade80"],
+    bat: ["BAT", "#94a3b8"],
+    ps1: ["PS1", "#60a5fa"],
+    xml: ["XML", "#c084fc"],
+    txt: ["TXT", "#94a3b8"],
+  };
+  return map[ext] || ["TEXT", "#94a3b8"];
+}
+
+function buildLineNumbers(text) {
+  const count = Math.max(1, String(text ?? "").split("\n").length);
+  const arr = new Array(count);
+  for (let i = 0; i < count; i++) arr[i] = String(i + 1);
+  return { count, html: arr.join("\n") };
 }
 
 export function renderProjectsView() {
@@ -95,21 +132,31 @@ export function renderProjectsView() {
 
     const ed = state.editingFile && state.editingFile.projectId === selected.id ? state.editingFile : null;
     const isDirty = ed && !ed.isBinary && ed.content !== ed.originalContent;
-
-    const editorHtml = ed
-      ? `<div class="storage-editor-panel">
+    let editorHtml = "";
+    if (ed) {
+      const [lang, langColor] = detectFileLang(ed.relPath);
+      const isJson = lang === "JSON";
+      const linesInfo = buildLineNumbers(ed.content);
+      const expanded = Boolean(state.editorExpanded);
+      editorHtml = `
+        ${expanded ? `<div class="storage-editor-backdrop" data-action="toggle-editor-expand"></div>` : ""}
+        <div class="storage-editor-panel ${expanded ? "is-expanded" : ""}">
           <div class="storage-editor-head">
-            <div style="display:flex;align-items:center;gap:8px;min-width:0">
-              ${uiIcon("fileCode", 14)}
-              <code style="font-size:12px;color:#eef2fa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(ed.relPath)}</code>
-              <span id="storage-dirty-badge" class="storage-dirty-pill" style="display:${isDirty ? "inline-flex" : "none"}">● Modified</span>
+            <div class="storage-editor-title">
+              <span class="storage-lang-badge" style="color:${langColor};background:${langColor}1c;border:1px solid ${langColor}44">${esc(lang)}</span>
+              <code class="storage-editor-path" title="${esc(ed.relPath)}">${esc(ed.relPath)}</code>
+              <span id="storage-dirty-badge" class="storage-dirty-pill" style="display:${isDirty ? "inline-flex" : "none"}">● Unsaved</span>
               ${ed.truncated ? `<span class="tag-pill" style="color:#f5be52">Truncated at 512 KB</span>` : ""}
             </div>
-            <div style="display:flex;gap:6px;flex-shrink:0">
+            <div class="storage-editor-actions">
               ${
                 !ed.isBinary
-                  ? `<button class="btn btn-secondary btn-sm" data-action="revert-storage-file">Revert</button>
-                     <button class="btn btn-primary btn-sm" id="storage-save-btn" data-action="save-storage-file" ${state.savingFile ? "disabled" : ""}>${uiIcon("check", 12)} ${state.savingFile ? "Saving…" : "Save (Ctrl+S)"}</button>`
+                  ? `${isJson ? `<button class="storage-tool-btn" data-action="format-editor-json" title="Pretty-print JSON">Format</button>` : ""}
+                     <button class="storage-tool-btn ${state.editorWordWrap ? "active" : ""}" data-action="toggle-editor-wrap" title="Toggle word wrap">Wrap</button>
+                     <button class="storage-tool-btn" data-action="copy-editor-content" title="Copy file contents">${uiIcon("copy", 11)} Copy</button>
+                     <button class="storage-tool-btn ${expanded ? "active" : ""}" data-action="toggle-editor-expand" title="${expanded ? "Exit fullscreen" : "Expand editor"}">${expanded ? "Exit Full" : "Expand"}</button>
+                     <button class="btn btn-secondary btn-sm" data-action="revert-storage-file">Revert</button>
+                     <button class="btn btn-primary btn-sm" id="storage-save-btn" data-action="save-storage-file" ${state.savingFile ? "disabled" : ""}>${uiIcon("check", 12)} ${state.savingFile ? "Saving…" : "Save"}</button>`
                   : ""
               }
               <button class="btn-icon" data-action="close-storage-file" title="Close editor">${uiIcon("x", 14)}</button>
@@ -117,11 +164,28 @@ export function renderProjectsView() {
           </div>
           ${
             ed.isBinary
-              ? `<div style="padding:18px;font-size:12px;color:var(--text-muted)">Binary file (${formatBytes(ed.size)}) — cannot be edited as plain text in-app. You can replace it via Upload or delete it.</div>`
-              : `<textarea id="storage-file-editor" class="storage-editor-textarea" spellcheck="false">${esc(ed.content)}</textarea>`
+              ? `<div style="padding:26px;font-size:12.5px;color:var(--text-muted);text-align:center">Binary file (${formatBytes(ed.size)}) — cannot be edited as plain text in-app. Replace it via <strong>Upload</strong> or delete it.</div>`
+              : `<div class="storage-editor-body">
+                  <div id="storage-editor-gutter" class="storage-editor-gutter" aria-hidden="true">${linesInfo.html}</div>
+                  <textarea id="storage-file-editor" class="storage-editor-textarea ${state.editorWordWrap ? "is-wrapped" : ""}" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off">${esc(ed.content)}</textarea>
+                </div>
+                <div class="storage-editor-statusbar">
+                  <div class="storage-status-group">
+                    <span id="storage-cursor-pos">Ln 1, Col 1</span>
+                    <span id="storage-line-count">${linesInfo.count} line${linesInfo.count === 1 ? "" : "s"}</span>
+                    <span>${formatBytes(new TextEncoder().encode(ed.content || "").length)}</span>
+                  </div>
+                  <div class="storage-status-group">
+                    <span>UTF-8</span>
+                    <span>2 Spaces</span>
+                    <span style="color:${langColor}">${esc(lang)}</span>
+                    <span>Ctrl+S to save</span>
+                  </div>
+                </div>`
           }
-        </div>`
-      : "";
+        </div>
+      `;
+    }
 
     explorerHtml = `
       <div class="resource-card" style="margin-top:18px;gap:14px">
@@ -224,7 +288,7 @@ export function renderProjectsView() {
     <div class="view-header">
       <div>
         <div class="view-title">Projects &amp; Cloud Storage</div>
-        <div class="view-subtitle">Browse and edit local directories &amp; cloud buckets (S3/R2 SigV4, Supabase, or E2EE synced workspace) — in-app file editing is unlocked on <strong>PRO &amp; MAX</strong></div>
+        <div class="view-subtitle">Browse and edit local directories &amp; cloud buckets (S3/R2 SigV4, Supabase, or E2EE synced workspace) — in-app IDE editor unlocked on <strong>PRO &amp; MAX</strong></div>
       </div>
       <div style="display:flex;gap:8px">
         <button class="btn btn-secondary" data-action="open-add-cloud">${uiIcon("cloud", 14)} Mount Cloud Storage</button>
