@@ -23,6 +23,9 @@ async function request(path, options = {}) {
     if (res.status === 402) {
       document.dispatchEvent(new CustomEvent("acme:plan-required", { detail: errObj }));
     }
+    if (res.status === 401 && errObj.auth_required) {
+      document.dispatchEvent(new CustomEvent("acme:auth-required"));
+    }
     throw new Error(msg);
   }
   if (ctype.includes("application/json")) {

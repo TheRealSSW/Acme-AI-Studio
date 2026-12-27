@@ -122,6 +122,17 @@ export const state = {
   revealedNotes: {},
   noteAutoMaskTimers: {},
   expandedWorkflowLogs: {},
+
+  // v2.4.0: Forced Login Gate state
+  authMode: "login",
+  authError: "",
+  authSubmitting: false,
+  authBackendMode: "",
+  authFolderDraft: "",
+  authServerDraft: "",
+  authEmailDraft: "",
+  authDisplayDraft: "",
+  authRememberDraft: false,
 };
 
 export function hasFeature(feature) {

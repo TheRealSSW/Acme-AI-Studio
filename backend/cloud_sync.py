@@ -235,9 +235,11 @@ class CloudSyncManager:
     def __init__(self, store: Any) -> None:
         self.store = store
         self.session_path = Path(store.data_dir) / ".sync_session"
+        self.hint_path = Path(store.data_dir) / ".sync_hint"
         self.conflict_dir = Path(store.data_dir) / "sync_conflicts"
         self._lock = threading.RLock()
         self._session: Optional[Dict[str, Any]] = None
+        self._hint: Dict[str, str] = {}
         self._sync_keys: Optional[Tuple[bytes, bytes]] = None
         self._dirty: bool = False
         self._syncing: bool = False
@@ -249,21 +251,65 @@ class CloudSyncManager:
             ensure_local_sync_backend(Path(store.data_dir), DEFAULT_SYNC_SERVER_URL)
         except Exception:
             pass
+        self._load_hint_from_disk()
         self._load_session_from_disk()
         self._poll_thread = threading.Thread(target=self._poll_loop, daemon=True, name="acme-cloud-sync")
         self._poll_thread.start()
 
+    @property
+    def is_logged_in(self) -> bool:
+        with self._lock:
+            return self._session is not None
+
     # ------------------------------------------------------------------
-    # Session persistence
+    # Session persistence (strictly gated by remember_device!)
     # ------------------------------------------------------------------
+    def _load_hint_from_disk(self) -> None:
+        if not self.hint_path.exists():
+            return
+        try:
+            data = json.loads(self.hint_path.read_text("utf-8"))
+            if isinstance(data, dict):
+                self._hint = {
+                    "last_email": str(data.get("last_email") or ""),
+                    "last_mode": str(data.get("last_mode") or "server"),
+                    "last_server_url": str(data.get("last_server_url") or ""),
+                    "last_sync_folder": str(data.get("last_sync_folder") or ""),
+                }
+        except Exception:
+            self._hint = {}
+
+    def _save_hint_to_disk(self, session_obj: Optional[Dict[str, Any]]) -> None:
+        if not session_obj:
+            return
+        self._hint = {
+            "last_email": str(session_obj.get("email") or ""),
+            "last_mode": str(session_obj.get("mode") or "server"),
+            "last_server_url": str(session_obj.get("server_url") or ""),
+            "last_sync_folder": str(session_obj.get("sync_folder") or ""),
+        }
+        try:
+            _atomic_write_bytes(self.hint_path, json.dumps(self._hint, indent=2).encode("utf-8"))
+        except Exception:
+            pass
+
     def _load_session_from_disk(self) -> None:
         if not self.session_path.exists():
             return
         try:
             data = json.loads(self.session_path.read_text("utf-8"))
             if isinstance(data, dict) and data.get("email"):
-                self._session = data
-                self._try_decrypt_sync_keys()
+                self._save_hint_to_disk(data)
+                if bool(data.get("remember_device")) is True:
+                    self._session = data
+                    self._try_decrypt_sync_keys()
+                else:
+                    # Legacy session or non-remembered session — enforce login on startup
+                    self._session = None
+                    try:
+                        self.session_path.unlink()
+                    except OSError:
+                        pass
         except Exception:
             self._session = None
 
@@ -286,6 +332,14 @@ class CloudSyncManager:
 
     def _save_session_to_disk(self) -> None:
         if not self._session:
+            if self.session_path.exists():
+                try:
+                    self.session_path.unlink()
+                except OSError:
+                    pass
+            return
+        self._save_hint_to_disk(self._session)
+        if not bool(self._session.get("remember_device")):
             if self.session_path.exists():
                 try:
                     self.session_path.unlink()
@@ -464,6 +518,10 @@ class CloudSyncManager:
                     "backend_online": backend_online,
                     "pull_seq": self._pull_seq,
                     "detected_folders": detect_cloud_folders(),
+                    "last_email": self._hint.get("last_email", ""),
+                    "last_mode": self._hint.get("last_mode", "server"),
+                    "last_server_url": self._hint.get("last_server_url", ""),
+                    "last_sync_folder": self._hint.get("last_sync_folder", ""),
                 }
             if self._syncing:
                 st = "syncing"
@@ -489,6 +547,7 @@ class CloudSyncManager:
                 "remote_revision": int(s.get("remote_revision") or 0),
                 "last_synced_at": s.get("last_synced_at", ""),
                 "auto_sync": bool(s.get("auto_sync", True)),
+                "remember_device": bool(s.get("remember_device", False)),
                 "dirty": self._dirty,
                 "last_error": self._last_error,
                 "pull_seq": self._pull_seq,
@@ -530,6 +589,8 @@ class CloudSyncManager:
                 raise VaultError("Sign in to configure cloud sync settings.")
             if "auto_sync" in values:
                 self._session["auto_sync"] = bool(values["auto_sync"])
+            if "remember_device" in values:
+                self._session["remember_device"] = bool(values["remember_device"])
             if "device_name" in values and str(values["device_name"]).strip():
                 self._session["device_name"] = str(values["device_name"]).strip()
             self._save_session_to_disk()
@@ -547,6 +608,7 @@ class CloudSyncManager:
         server_url: str = "",
         sync_folder: str = "",
         device_name: str = "",
+        remember_device: bool = False,
     ) -> Dict[str, Any]:
         norm_email = _normalize_email(email)
         if not norm_email or "@" not in norm_email:
@@ -596,6 +658,7 @@ class CloudSyncManager:
                 "remote_revision": 0,
                 "last_synced_at": "",
                 "auto_sync": True,
+                "remember_device": bool(remember_device),
             }
         else:
             srv = (server_url or "").strip().rstrip("/") or DEFAULT_SYNC_SERVER_URL
@@ -631,6 +694,7 @@ class CloudSyncManager:
                 "remote_revision": int(res.get("revision") or 0),
                 "last_synced_at": "",
                 "auto_sync": True,
+                "remember_device": bool(remember_device),
             }
 
         with self._lock:
@@ -656,6 +720,7 @@ class CloudSyncManager:
         server_url: str = "",
         sync_folder: str = "",
         device_name: str = "",
+        remember_device: bool = False,
     ) -> Dict[str, Any]:
         norm_email = _normalize_email(email)
         if not norm_email or not password:
@@ -698,6 +763,7 @@ class CloudSyncManager:
                 "remote_revision": 0,
                 "last_synced_at": "",
                 "auto_sync": True,
+                "remember_device": bool(remember_device),
             }
         else:
             srv = (server_url or "").strip().rstrip("/") or DEFAULT_SYNC_SERVER_URL
@@ -734,6 +800,7 @@ class CloudSyncManager:
                 "remote_revision": 0,
                 "last_synced_at": "",
                 "auto_sync": True,
+                "remember_device": bool(remember_device),
             }
 
         with self._lock:

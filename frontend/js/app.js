@@ -130,6 +130,17 @@ document.addEventListener("acme:vault-locked", () => {
   }
 });
 
+document.addEventListener("acme:auth-required", () => {
+  if (!state.data?.auth_required) {
+    state.revealedSecrets = {};
+    state.revealedPasswords = {};
+    state.revealedNotes = {};
+    state.pwTotpCache = {};
+    closeModal();
+    refresh(true);
+  }
+});
+
 let totpFetchInFlight = false;
 
 async function refreshAllTotps() {
@@ -362,6 +373,15 @@ async function refresh(silent = false) {
     applyAppearanceSettings(state.data.settings);
     if (state.data.locked) {
       state.revealedSecrets = {};
+      window.acmeDesktop?.embedHide();
+      render();
+      return;
+    }
+    if (state.data.auth_required) {
+      state.revealedSecrets = {};
+      state.revealedPasswords = {};
+      state.revealedNotes = {};
+      state.pwTotpCache = {};
       window.acmeDesktop?.embedHide();
       render();
       return;
@@ -1107,6 +1127,113 @@ function renderLockScreen() {
   `;
 }
 
+function renderAuthGate() {
+  const sy = state.data?.sync || {};
+  const mode = state.authMode === "register" ? "register" : "login";
+  const backendMode = state.authBackendMode || sy.last_mode || "server";
+  const defaultServer = sy.default_server_url || "http://127.0.0.1:4899";
+  const serverVal = state.authServerDraft || sy.last_server_url || defaultServer;
+  const folderVal = state.authFolderDraft || sy.last_sync_folder || "";
+  const emailVal = state.authEmailDraft || sy.last_email || "";
+  const dispVal = state.authDisplayDraft || "";
+  const detected = sy.detected_folders || [];
+  const online = Boolean(sy.backend_online);
+  const rememberChecked = Boolean(state.authRememberDraft);
+
+  return `
+    <div class="auth-gate-screen">
+      <form id="auth-gate-form" class="auth-gate-card">
+        <div class="auth-gate-brand">
+          ${workspaceLogo(34)}
+          <div>
+            <div class="auth-gate-title">Acme AI Studio</div>
+            <div class="auth-gate-sub">Sign in to unlock your encrypted workspace</div>
+          </div>
+        </div>
+
+        <div class="auth-status-row">
+          <span class="auth-status-pill ${online ? "online" : "offline"}">
+            <span class="status-dot ${online ? "active" : "expiring"}"></span>
+            <span>${online ? "Cloud Backend Online" : "Local Backend Auto-Starts on Sign In"}</span>
+          </span>
+          <span style="font-size:10.5px;color:var(--text-subtle)">v${esc(state.data?.app_version || "2.4.0")}</span>
+        </div>
+
+        <div class="segmented-group" style="width:100%">
+          <button type="button" class="seg-btn ${mode === "login" ? "active" : ""}" data-action="set-auth-gate-mode" data-mode="login" style="flex:1">Sign In</button>
+          <button type="button" class="seg-btn ${mode === "register" ? "active" : ""}" data-action="set-auth-gate-mode" data-mode="register" style="flex:1">Create Account</button>
+        </div>
+
+        ${state.authError ? `<div class="lock-error" style="width:100%">${esc(state.authError)}</div>` : ""}
+
+        ${
+          mode === "register"
+            ? `<div class="form-field full">
+                <label class="form-label">Display Name</label>
+                <input name="display_name" class="form-input" placeholder="Alex Rivera" value="${esc(dispVal)}" />
+              </div>`
+            : ""
+        }
+
+        <div class="form-field full">
+          <label class="form-label">Email</label>
+          <input id="auth-gate-email" name="email" type="email" class="form-input" placeholder="you@example.com" value="${esc(emailVal)}" autocomplete="username" required />
+        </div>
+
+        <div class="form-field full">
+          <label class="form-label">Password</label>
+          <input id="auth-gate-password" name="password" type="password" class="form-input" placeholder="${mode === "register" ? "Minimum 8 characters" : "Enter your password"}" ${mode === "register" ? 'minlength="8"' : ""} autocomplete="${mode === "register" ? "new-password" : "current-password"}" required />
+        </div>
+
+        <label class="auth-remember-box">
+          <input type="checkbox" name="remember_device" ${rememberChecked ? "checked" : ""} />
+          <span>
+            <strong>Remember this device</strong>
+            <small>Stay signed in when reopening Acme AI Studio. Leave unchecked to require login every time.</small>
+          </span>
+        </label>
+
+        <details class="dev-sandbox-details" style="width:100%" ${backendMode === "folder" ? "open" : ""}>
+          <summary>Sync Backend Options</summary>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
+            <div class="segmented-group">
+              <button type="button" class="seg-btn ${backendMode === "server" ? "active" : ""}" data-action="set-auth-backend" data-backend="server">Acme Cloud Server</button>
+              <button type="button" class="seg-btn ${backendMode === "folder" ? "active" : ""}" data-action="set-auth-backend" data-backend="folder">Cloud Drive Folder</button>
+            </div>
+            ${
+              backendMode === "folder"
+                ? `<div class="form-field full">
+                    <label class="form-label">Cloud-Synced Folder</label>
+                    <div style="display:flex;gap:6px">
+                      <input id="auth-gate-folder" name="sync_folder" class="form-input" value="${esc(folderVal)}" placeholder="Select OneDrive, iCloud, Dropbox, or Google Drive..." required />
+                      <button type="button" class="btn btn-secondary btn-sm" data-action="auth-pick-folder">Browse</button>
+                    </div>
+                    ${
+                      detected.length
+                        ? `<div class="cloud-folder-pills">${detected.map((f) => `<button type="button" class="preset-pill" data-action="auth-select-folder" data-path="${esc(f.path)}">${esc(f.label)}</button>`).join("")}</div>`
+                        : ""
+                    }
+                  </div>`
+                : `<div class="form-field full">
+                    <label class="form-label">Sync Server URL</label>
+                    <input name="server_url" type="url" class="form-input" value="${esc(serverVal)}" placeholder="${esc(defaultServer)}" />
+                  </div>`
+            }
+          </div>
+        </details>
+
+        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;padding:10px 14px" ${state.authSubmitting ? "disabled" : ""}>
+          ${state.authSubmitting ? (mode === "register" ? "Creating Account…" : "Signing In…") : mode === "register" ? "Create Account & Sign In" : "Sign In"}
+        </button>
+
+        <div style="font-size:10.5px;color:var(--text-subtle);text-align:center;line-height:1.4">
+          Zero-knowledge PBKDF2-SHA256 (310k) encryption — your vault secrets never leave this device unencrypted.
+        </div>
+      </form>
+    </div>
+  `;
+}
+
 function render() {
   const root = document.getElementById("app");
   if (!root || !state.data) return;
@@ -1123,6 +1250,25 @@ function render() {
     window.acmeDesktop?.embedHide();
     root.innerHTML = renderLockScreen();
     document.getElementById("vault-unlock-input")?.focus();
+    return;
+  }
+
+  if (state.data.auth_required) {
+    window.acmeDesktop?.embedHide();
+    if (POPOUT_MODE === "spotlight" || POPOUT_MODE === "mini-ai" || POPOUT_MODE === "popout-db") {
+      root.innerHTML = `<div class="auth-gate-screen"><div class="auth-gate-card" style="text-align:center;gap:12px">
+        ${workspaceLogo(28)}
+        <div class="auth-gate-title">Sign In Required</div>
+        <div class="auth-gate-sub">Open the main Acme AI Studio window and log in to unlock this view.</div>
+        <button class="btn btn-secondary" data-action="close-popout-self" style="align-self:center">Close</button>
+      </div></div>`;
+      return;
+    }
+    root.innerHTML = renderAuthGate();
+    const target = state.authEmailDraft || state.data?.sync?.last_email
+      ? document.getElementById("auth-gate-password")
+      : document.getElementById("auth-gate-email");
+    target?.focus();
     return;
   }
 
@@ -1358,6 +1504,50 @@ document.addEventListener("click", async (e) => {
 
       case "dismiss-onboarding": {
         await saveSettingAndApply({ onboarding_dismissed: "true" }, "Checklist dismissed");
+        return;
+      }
+
+      case "set-auth-gate-mode": {
+        const f = document.getElementById("auth-gate-form");
+        if (f) {
+          const fd = new FormData(f);
+          state.authEmailDraft = String(fd.get("email") || "");
+          state.authDisplayDraft = String(fd.get("display_name") || state.authDisplayDraft || "");
+          if (fd.has("server_url")) state.authServerDraft = String(fd.get("server_url") || "");
+          if (fd.has("sync_folder")) state.authFolderDraft = String(fd.get("sync_folder") || "");
+          state.authRememberDraft = Boolean(f.querySelector('[name="remember_device"]')?.checked);
+        }
+        state.authMode = actionEl.dataset.mode === "register" ? "register" : "login";
+        state.authError = "";
+        render();
+        return;
+      }
+      case "set-auth-backend": {
+        const f = document.getElementById("auth-gate-form");
+        if (f) {
+          const fd = new FormData(f);
+          state.authEmailDraft = String(fd.get("email") || "");
+          state.authDisplayDraft = String(fd.get("display_name") || state.authDisplayDraft || "");
+          state.authRememberDraft = Boolean(f.querySelector('[name="remember_device"]')?.checked);
+        }
+        state.authBackendMode = actionEl.dataset.backend === "folder" ? "folder" : "server";
+        state.authError = "";
+        render();
+        return;
+      }
+      case "auth-pick-folder": {
+        const res = await api.pickFolder().catch(() => ({ path: null }));
+        if (res?.path) {
+          state.authFolderDraft = res.path;
+          const inp = document.getElementById("auth-gate-folder");
+          if (inp) inp.value = res.path;
+        }
+        return;
+      }
+      case "auth-select-folder": {
+        state.authFolderDraft = actionEl.dataset.path || "";
+        const inp = document.getElementById("auth-gate-folder");
+        if (inp) inp.value = state.authFolderDraft;
         return;
       }
 
@@ -3193,6 +3383,44 @@ document.addEventListener("change", async (e) => {
 });
 
 document.addEventListener("submit", async (e) => {
+  if (e.target.id === "auth-gate-form") {
+    e.preventDefault();
+    const form = e.target;
+    const fd = new FormData(form);
+    const mode = state.authMode === "register" ? "register" : "login";
+    const backendMode = state.authBackendMode || state.data?.sync?.last_mode || "server";
+    const remember = Boolean(form.querySelector('[name="remember_device"]')?.checked);
+    state.authEmailDraft = String(fd.get("email") || "").trim();
+    state.authDisplayDraft = String(fd.get("display_name") || "").trim();
+    state.authServerDraft = String(fd.get("server_url") || state.authServerDraft || state.data?.sync?.default_server_url || "http://127.0.0.1:4899").trim();
+    state.authFolderDraft = String(fd.get("sync_folder") || state.authFolderDraft || "").trim();
+    state.authRememberDraft = remember;
+    state.authError = "";
+    state.authSubmitting = true;
+    render();
+    try {
+      const payload = {
+        mode: backendMode,
+        email: state.authEmailDraft,
+        password: String(fd.get("password") || ""),
+        display_name: state.authDisplayDraft,
+        server_url: state.authServerDraft,
+        sync_folder: state.authFolderDraft,
+        remember_device: remember,
+      };
+      if (mode === "register") await api.syncRegister(payload);
+      else await api.syncLogin(payload);
+      state.authError = "";
+      state.authSubmitting = false;
+      toast(remember ? "Signed in (this device remembered)" : "Signed in for this session");
+      await refresh(true);
+    } catch (err) {
+      state.authError = err.message || "Authentication failed.";
+      state.authSubmitting = false;
+      render();
+    }
+    return;
+  }
   if (e.target.id === "sec-share-form") {
     e.preventDefault();
     const fd = new FormData(e.target);

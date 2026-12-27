@@ -236,6 +236,24 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
             self._req_parts = parts
 
             try:
+                # Enforce forced login gate on all API routes while signed out
+                auth_public_routes = {
+                    ("GET", ("bootstrap",)),
+                    ("GET", ("sync", "status")),
+                    ("POST", ("sync", "login")),
+                    ("POST", ("sync", "register")),
+                    ("GET", ("vault", "status")),
+                    ("POST", ("vault", "unlock")),
+                    ("POST", ("native", "pick-folder")),
+                    ("GET", ("ext", "health")),
+                }
+                if sync_manager is not None and not sync_manager.is_logged_in and (method, tuple(parts)) not in auth_public_routes:
+                    self._send_json(
+                        {"error": "Sign in required. Please log in to Acme AI Studio.", "auth_required": True},
+                        401,
+                    )
+                    return
+
                 # Enforce vault lock on all API routes except status, bootstrap, and unlock
                 public_routes = {
                     ("GET", ("bootstrap",)),
@@ -260,7 +278,8 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
                             "ok": True,
                             "service": "acme-ai-studio",
                             "version": APP_VERSION,
-                            "locked": store.crypto.is_locked,
+                            "locked": store.crypto.is_locked or (sync_manager is not None and not sync_manager.is_logged_in),
+                            "auth_required": bool(sync_manager is not None and not sync_manager.is_logged_in),
                         })
                         return
                     if method == "GET" and parts == ["ext", "match"]:
@@ -322,6 +341,7 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
                                 server_url=b.get("server_url", ""),
                                 sync_folder=b.get("sync_folder", ""),
                                 device_name=b.get("device_name", ""),
+                                remember_device=bool(b.get("remember_device", False)),
                             ),
                             201,
                         )
@@ -336,6 +356,7 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
                                 server_url=b.get("server_url", ""),
                                 sync_folder=b.get("sync_folder", ""),
                                 device_name=b.get("device_name", ""),
+                                remember_device=bool(b.get("remember_device", False)),
                             )
                         )
                         return
@@ -420,8 +441,26 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
 
                 # ---- Bootstrap & Workspaces ----
                 if method == "GET" and parts == ["bootstrap"]:
+                    if sync_manager is not None and not sync_manager.is_logged_in:
+                        with store._lock, store._connect() as conn:
+                            db_settings = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings").fetchall()}
+                        settings = {**store.DEFAULT_SETTINGS, **db_settings}
+                        minimal_settings = {
+                            k: settings.get(k, store.DEFAULT_SETTINGS.get(k, ""))
+                            for k in ("surface_theme", "accent_color", "ui_density", "font_scale")
+                        }
+                        self._send_json({
+                            "auth_required": True,
+                            "locked": False,
+                            "app_version": APP_VERSION,
+                            "settings": minimal_settings,
+                            "sync": sync_manager.get_status(),
+                            "vault": {"password_protected": store.crypto.is_password_protected},
+                        })
+                        return
                     ws_id = qs.get("workspace_id", [None])[0]
                     boot = store.get_bootstrap(ws_id)
+                    boot["auth_required"] = False
                     if sync_manager is not None:
                         boot["sync"] = sync_manager.get_status()
                     self._send_json(boot)

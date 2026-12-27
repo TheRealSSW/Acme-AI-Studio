@@ -8,7 +8,7 @@ Persistent chronological record of all major engineering actions, design decisio
 
 - **App Name**: Acme AI Studio (cross-platform API Key, Database, Project & Cloud Storage Workflow Manager)
 - **Target Platforms**: Windows, macOS, Linux (zero-dependency Python 3.9+ backend + optional Electron packager for `.exe` / `.dmg` / `.AppImage` / `.deb`)
-- **Current Version**: `v2.3.2`
+- **Current Version**: `v2.4.0`
 - **Security Model**: Local SQLite database (`data/devflow.db`) with authenticated Encrypt-then-MAC stream encryption (`SHA-256` keystream + `HMAC-SHA256`, format `v1:<nonce>:<ciphertext>:<mac>`) keyed by `data/.vault.key`. HTTP API bound strictly to `127.0.0.1`.
 - **UI Philosophy**: Deeper matte charcoal-obsidian desktop interface (`#0d0f14` canvas) with refined steel-blue accents (`#385282`), no synthetic macOS traffic-lights bar, clean organized page headers, and full runtime customization.
 
@@ -40,6 +40,10 @@ Persistent chronological record of all major engineering actions, design decisio
 ---
 
 ## Chronological Action Log
+
+### `v2.4.0` — 2026-12-27 (Forced Login Gate & Remember This Device)
+- **Backend Auth Gate (`backend/cloud_sync.py`, `backend/server.py`)**: Enforced `HTTP 401` (`auth_required: true`) across all workspace & extension endpoints while signed out; `GET /api/bootstrap` returns minimal theme/sync metadata only. Session persistence in `.sync_session` is strictly gated on `remember_device: true` (off by default); legacy non-remembered sessions are cleared into non-sensitive `.sync_hint` (`last_email`, `last_mode`) on startup.
+- **Full-Screen Obsidian Login Gate (`frontend/js/app.js`, `state.js`, `api.js`, `modals.js`, `styles/components.css`)**: Added mandatory Sign In / Create Account gate with `Remember this device` checkbox (unchecked by default), backend options, pop-out protection, `acme:auth-required` event handling, and live `Remember this device` toggle inside Account & Cloud Sync settings.
 
 ### `v2.3.2` — 2026-12-26 (Obsidian IDE File Editor & v2.3 CSS Fix)
 - **Stylesheet Fix**: Moved all `v2.3.0`/`v2.3.1` CSS rules from unlinked `frontend/styles.css` directly into `frontend/styles/components.css` (loaded by `frontend/index.html`) and removed `frontend/styles.css`.

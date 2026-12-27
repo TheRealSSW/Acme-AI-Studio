@@ -5,9 +5,24 @@ from __future__ import annotations
 from typing import Any, Dict, List, Tuple
 
 
-APP_VERSION = "2.3.2"
+APP_VERSION = "2.4.0"
 
 RELEASES: List[Dict[str, Any]] = [
+    {
+        "version": "2.4.0",
+        "date": "2026-12-27",
+        "title": "Forced Login Gate & Remember This Device",
+        "summary": (
+            "Adds mandatory sign-in to access Acme AI Studio on both the backend REST API and desktop UI. "
+            "Every time you reopen the app you are required to log in again unless you explicitly enable "
+            "'Remember this device' (which can be toggled anytime in Account & Cloud Sync settings)."
+        ),
+        "changes": [
+            {"type": "new", "text": "Forced Full-Screen Obsidian Login Gate: all workspace data and API endpoints return HTTP 401 while signed out — zero keys, passwords, notes, or chats are exposed until you authenticate."},
+            {"type": "new", "text": "Remember This Device (Off by Default): unchecked on sign-in so reopening always prompts for your password. Toggle it on during login or anytime under Account & Cloud Sync to stay signed in on trusted machines."},
+            {"type": "improved", "text": "Convenient Non-Sensitive Email Hint: remembers only your last email and backend mode in .sync_hint (never tokens or passwords) for fast re-login without weakening security."},
+        ],
+    },
     {
         "version": "2.3.2",
         "date": "2026-12-26",

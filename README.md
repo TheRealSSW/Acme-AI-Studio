@@ -2,7 +2,7 @@
 
 **Your encrypted cross-platform desktop hub for API keys, PATs, passwords, 2FA, SSH keys, databases, projects, workflows, and AI — built for Windows, macOS, and Linux.**
 
-![Version](https://img.shields.io/badge/version-v2.3.2-4f7cff?style=flat-square)
+![Version](https://img.shields.io/badge/version-v2.4.0-4f7cff?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-385282?style=flat-square)
 ![Encryption](https://img.shields.io/badge/security-Zero--Knowledge%20E2EE-10b981?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)
@@ -13,8 +13,9 @@
 
 Developers juggle secrets across `.env` files, browser tabs, password managers, sticky notes, and terminal configs. **Acme AI Studio** brings everything into one fast, local-first, obsidian desktop app — **zero Python or Homebrew required** for end users, with optional zero-knowledge cross-device sync and a companion browser extension.
 
-## Key Features (`v2.3.2`)
+## Key Features (`v2.4.0`)
 
+- **Forced Login & Remember This Device** — Full-screen obsidian login gate enforced on both UI and REST API (`HTTP 401` while signed out). Requires re-authentication every launch unless you opt in to **Remember this device** (off by default, toggleable anytime).
 - **Unified Home Dashboard** — Quick-Start checklist, clickable KPIs, pinned **Quick-Copy** favorites (passwords, live 2FA, notes, API keys), **Attention Needed** alerts, Recent Activity, and a clean 7-tab topbar with a real **Workspace Switcher**.
 - **Password Manager, Live 2FA & Breach Check *(Free)*** — Unlimited encrypted logins, CSPRNG password/passphrase generator, reuse & strength scoring, live ticking **6-digit TOTP codes**, privacy-safe **Have I Been Pwned k-anonymity** breach checks, and Chrome/Bitwarden/1Password CSV import/export.
 - **API Keys & PAT Vault *(Generous Free Tier)*** — Store, organize, tag, mask, auto-clear copy, live-verify (`OpenAI`, `Anthropic`, `GitHub`, `GitLab`, `Stripe`, `Cloudflare`, etc.), track expiry alerts & rotation history, and import/export `.env` files.
@@ -43,13 +44,13 @@ Developers juggle secrets across `.env` files, browser tabs, password managers, 
 Grab the latest installers from **[GitHub Releases](https://github.com/TheRealSSW/Acme-AI-Studio/releases/latest)**:
 
 ### Windows (`x64`)
-- **Installer**: `Acme AI Studio Setup 2.3.2.exe` (recommended)
-- **Portable**: `Acme AI Studio 2.3.2.exe` (no install needed)
+- **Installer**: `Acme AI Studio Setup 2.4.0.exe` (recommended)
+- **Portable**: `Acme AI Studio 2.4.0.exe` (no install needed)
 - Bundles native `acme-backend.exe` — zero external dependencies.
 
 ### macOS (`arm64` Apple Silicon & `x64` Intel)
-- **Apple Silicon**: `Acme AI Studio-2.3.2-arm64-mac.zip`
-- **Intel Mac**: `Acme AI Studio-2.3.2-x64-mac.zip`
+- **Apple Silicon**: `Acme AI Studio-2.4.0-arm64-mac.zip`
+- **Intel Mac**: `Acme AI Studio-2.4.0-x64-mac.zip`
 - Unzip and drag **`Acme AI Studio.app`** into `/Applications`. Includes a self-contained CPython 3.11.18 runtime (no Homebrew or Python needed).
 - *First-launch note for unsigned builds*: If macOS Gatekeeper warns that the app is damaged or from an unidentified developer, run once in Terminal:
   ```bash
@@ -57,14 +58,14 @@ Grab the latest installers from **[GitHub Releases](https://github.com/TheRealSS
   ```
 
 ### Linux (`x64`)
-- **Setup bundle**: `Acme-AI-Studio-2.3.2-Linux-Setup.tar.gz`
+- **Setup bundle**: `Acme-AI-Studio-2.4.0-Linux-Setup.tar.gz`
   ```bash
-  tar -xzf Acme-AI-Studio-2.3.2-Linux-Setup.tar.gz
-  cd Acme-AI-Studio-2.3.2-Linux-Setup
+  tar -xzf Acme-AI-Studio-2.4.0-Linux-Setup.tar.gz
+  cd Acme-AI-Studio-2.4.0-Linux-Setup
   ./Install-Linux.sh
   ```
   *(Run `./Install-Linux.sh --uninstall` to remove cleanly.)*
-- **Portable tarball**: `acme-ai-studio-2.3.2.tar.gz`
+- **Portable tarball**: `acme-ai-studio-2.4.0.tar.gz`
 - Includes a self-contained CPython 3.11.18 runtime — no system Python needed.
 
 ### Companion Browser Extension (Chrome / Edge / Brave)

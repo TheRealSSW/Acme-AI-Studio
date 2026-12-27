@@ -113,6 +113,8 @@ Future follow-ups still open for next milestones:
 - [x] Self-contained macOS & Linux builds with bundled CPython 3.11.18 *(completed in v2.2.1)*
 - [x] Generous Free Tier (15 keys / 2 local projects), Home Dashboard, Cleaner Nav, Workspace Switcher, Encrypted Notes/SSH Vault, HIBP Breach Check, Live 2FA Ticker, Real Executable Workflows + GitHub Actions, Obsidian Confirm Modals & Chrome/Edge/Brave Companion Extension *(completed in v2.3.0)*
 - [x] **[PRO+]** Interactive Local & Cloud Storage File Manager & Code Editor (Local Disk, Live S3/R2 SigV4, Live Supabase, Synced Bucket Workspace) *(completed in v2.3.1)*
+- [x] Obsidian IDE File Editor & consolidated `components.css` *(completed in v2.3.2)*
+- [x] Forced Login Gate (backend `401` + full-screen obsidian gate) & **Remember This Device** *(completed in v2.4.0)*
 - [ ] Live hosted Stripe account & production Cloudflare Worker domain deployment
 - [ ] Real WebSocket push server (upgrading 25s polling to sub-second)
 - [ ] Firefox / Safari extension ports (building on `browser-extension/`)

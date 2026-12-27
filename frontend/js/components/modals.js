@@ -806,9 +806,13 @@ export function openAccountSyncModal(onSynced) {
             <div class="project-link-row"><span class="project-link-key">Encryption</span><span class="project-link-val" style="color:var(--green-text)">Zero-Knowledge E2EE (PBKDF2 310k)</span></div>
           </div>
 
-          <label class="toggle-row" style="margin-bottom:12px">
+          <label class="toggle-row" style="margin-bottom:8px">
             <span>Auto-sync everything you do (2s debounce + 25s poll)</span>
             <input type="checkbox" class="toggle-switch" id="sync-auto-toggle" ${sync.auto_sync !== false ? "checked" : ""} />
+          </label>
+          <label class="toggle-row" style="margin-bottom:12px">
+            <span>Remember this device (stay signed in when reopening)</span>
+            <input type="checkbox" class="toggle-switch" id="sync-remember-toggle" ${sync.remember_device ? "checked" : ""} />
           </label>
 
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
@@ -851,6 +855,15 @@ export function openAccountSyncModal(onSynced) {
               const next = await api.syncUpdateSettings({ auto_sync: e.target.checked });
               if (state.data) state.data.sync = next;
               toast(e.target.checked ? "Auto-sync enabled" : "Auto-sync paused");
+            } catch (err) {
+              toast(err.message, "error");
+            }
+          });
+          document.getElementById("sync-remember-toggle")?.addEventListener("change", async (e) => {
+            try {
+              const next = await api.syncUpdateSettings({ remember_device: e.target.checked });
+              if (state.data) state.data.sync = next;
+              toast(e.target.checked ? "This device will stay signed in" : "Login will be required on next launch");
             } catch (err) {
               toast(err.message, "error");
             }
@@ -938,6 +951,12 @@ export function openAccountSyncModal(onSynced) {
           }
 
           <div class="form-field full">
+            <label class="auth-remember-box" style="margin-top:2px">
+              <input type="checkbox" name="remember_device" />
+              <span><strong>Remember this device</strong><small>Stay signed in when reopening Acme AI Studio</small></span>
+            </label>
+          </div>
+          <div class="form-field full">
             <details class="sync-advanced-details" ${keepAdvancedOpen ? "open" : ""}>
               <summary>Advanced sync options (Custom Server URL, Device Name, or Cloud Drive Folder)</summary>
               <div class="form-grid" style="margin-top:4px">
@@ -1015,6 +1034,7 @@ export function openAccountSyncModal(onSynced) {
             device_name: String(fd.get("device_name") || ""),
             sync_folder: String(fd.get("sync_folder") || savedSyncFolder || ""),
             server_url: String(fd.get("server_url") || savedServerUrl || defaultServer),
+            remember_device: Boolean(form.querySelector('[name="remember_device"]')?.checked),
           };
           try {
             const res = activeAuthTab === "register" ? await api.syncRegister(payload) : await api.syncLogin(payload);
