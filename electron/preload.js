@@ -37,6 +37,15 @@ const bridge = {
     ipcRenderer.on("embed:snapshot", handler);
     return () => ipcRenderer.removeListener("embed:snapshot", handler);
   },
+  updaterGetState: () => ipcRenderer.invoke("updater:getState"),
+  updaterCheck: () => ipcRenderer.invoke("updater:check"),
+  updaterDownload: () => ipcRenderer.invoke("updater:download"),
+  updaterInstall: () => ipcRenderer.invoke("updater:install"),
+  onUpdateStatus: (callback) => {
+    const handler = (_evt, payload) => callback(payload);
+    ipcRenderer.on("updater:status", handler);
+    return () => ipcRenderer.removeListener("updater:status", handler);
+  },
 };
 
 contextBridge.exposeInMainWorld("acmeDesktop", bridge);

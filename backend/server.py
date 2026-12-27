@@ -15,7 +15,7 @@ from typing import Any, Dict, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
 from backend import ai_engine, billing, db_studio, passwords as password_tools, playground, security_tools, storage_editor, workflows_engine
-from backend.cloud_sync import CloudSyncManager
+from backend.cloud_sync import CloudSyncManager, probe_sync_server
 from backend.crypto import VaultError, VaultLockedError
 from backend.db import DevFlowStore
 from backend.entitlements import PLAN_BY_ID, PlanRestrictionError, get_entitlements, normalize_tier
@@ -242,6 +242,8 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
                     ("GET", ("sync", "status")),
                     ("POST", ("sync", "login")),
                     ("POST", ("sync", "register")),
+                    ("POST", ("sync", "test-server")),
+                    ("PUT", ("sync", "default-server")),
                     ("GET", ("vault", "status")),
                     ("POST", ("vault", "unlock")),
                     ("POST", ("native", "pick-folder")),
@@ -367,6 +369,15 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
                         b = self._read_json()
                         self._send_json(sync_manager.sync_now(direction=b.get("direction", "auto")))
                         return
+                    if method == "POST" and parts == ["sync", "test-server"]:
+                        b = self._read_json()
+                        target_url = str(b.get("server_url") or sync_manager.get_effective_default_server_url())
+                        self._send_json(probe_sync_server(target_url, timeout=5.0))
+                        return
+                    if method == "PUT" and parts == ["sync", "default-server"]:
+                        b = self._read_json()
+                        self._send_json(sync_manager.set_default_server_url(str(b.get("server_url") or "")))
+                        return
                     if method == "PUT" and parts == ["sync", "settings"]:
                         self._send_json(sync_manager.update_settings(self._read_json()))
                         return
@@ -415,6 +426,16 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
                             self._send_json({"error": str(exc)}, 400)
                             return
                         self._send_json({"ok": True, "message": msg, "vault": store.get_vault_status()})
+                        return
+                    if method == "POST" and parts == ["vault", "migrate-v2"]:
+                        try:
+                            migrated = store.migrate_vault_to_v2()
+                        except VaultError as exc:
+                            self._send_json({"error": str(exc)}, 400)
+                            return
+                        if sync_manager is not None and migrated > 0:
+                            sync_manager.notify_local_change()
+                        self._send_json({"ok": True, "migrated": migrated, "vault": store.get_vault_status()})
                         return
                     if method == "POST" and parts == ["vault", "export-encrypted"]:
                         body = self._read_json()

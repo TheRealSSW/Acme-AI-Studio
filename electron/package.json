@@ -1,6 +1,6 @@
 {
   "name": "acme-ai-studio",
-  "version": "2.4.0",
+  "version": "3.0.0",
   "description": "Cross-platform API Key, Database, Project & Cloud Storage Workflow Manager",
   "main": "main.js",
   "scripts": {
@@ -26,6 +26,14 @@
       "buildResources": "build",
       "output": "../release"
     },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "TheRealSSW",
+        "repo": "Acme-AI-Studio",
+        "releaseType": "release"
+      }
+    ],
     "files": [
       "main.js",
       "preload.js",
@@ -37,12 +45,16 @@
       {
         "from": "resources/backend-bin",
         "to": "backend-bin",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       },
       {
         "from": "../frontend",
         "to": "frontend",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       },
       {
         "from": "../devflow.py",
@@ -51,14 +63,27 @@
       {
         "from": "../backend",
         "to": "backend-src/backend",
-        "filter": ["**/*.py", "!**/__pycache__/**"]
+        "filter": [
+          "**/*.py",
+          "!**/__pycache__/**"
+        ]
       }
     ],
     "win": {
       "icon": "build/icon.ico",
       "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "portable", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
@@ -73,8 +98,20 @@
       "category": "public.app-category.developer-tools",
       "hardenedRuntime": false,
       "target": [
-        { "target": "dmg", "arch": ["arm64", "x64"] },
-        { "target": "zip", "arch": ["arm64", "x64"] }
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
       ]
     },
     "linux": {
@@ -90,10 +127,28 @@
         "StartupWMClass": "Acme AI Studio"
       },
       "target": [
-        { "target": "AppImage", "arch": ["x64"] },
-        { "target": "deb", "arch": ["x64"] },
-        { "target": "tar.gz", "arch": ["x64"] }
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

@@ -1,5 +1,15 @@
-// Acme AI Studio — Zero-Knowledge E2EE Sync Server (Cloudflare Workers + D1)
-// Stores ONLY salted auth verifiers, opaque hashed session tokens, and client-encrypted envelopes.
+// Acme AI Studio v3.0.0 — Zero-Knowledge E2EE Sync Server (Cloudflare Workers + D1)
+// Stores ONLY salted auth verifiers, opaque hashed session tokens, and client-encrypted AES-256-GCM envelopes.
+
+const WORKER_VERSION = "3.0.0";
+const RATE_LIMIT_MAX_ATTEMPTS = 20;
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+
+const SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Cache-Control": "no-store",
+  "Referrer-Policy": "no-referrer",
+};
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -10,8 +20,16 @@ const CORS_HEADERS = {
 function jsonResp(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", ...CORS_HEADERS },
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      ...SECURITY_HEADERS,
+      ...CORS_HEADERS,
+    },
   });
+}
+
+function logEvent(level, event, details = {}) {
+  console.log(JSON.stringify({ ts: new Date().toISOString(), level, event, ...details }));
 }
 
 function toHex(buf) {
@@ -54,6 +72,32 @@ function bearerToken(req) {
   return hdr.startsWith("Bearer ") ? hdr.slice(7).trim() : "";
 }
 
+async function checkRateLimit(env, req, action) {
+  const ip = req.headers.get("CF-Connecting-IP") || req.headers.get("X-Forwarded-For") || "unknown";
+  const key = `${action}:${ip}`;
+  const now = Date.now();
+  try {
+    const row = await env.DB.prepare("SELECT count, window_start FROM rate_limits WHERE key = ?").bind(key).first();
+    if (!row || now - Number(row.window_start) > RATE_LIMIT_WINDOW_MS) {
+      await env.DB.prepare(
+        `INSERT INTO rate_limits (key, count, window_start) VALUES (?, 1, ?)
+         ON CONFLICT(key) DO UPDATE SET count = 1, window_start = excluded.window_start`
+      ).bind(key, now).run();
+      return true;
+    }
+    const nextCount = Number(row.count) + 1;
+    await env.DB.prepare("UPDATE rate_limits SET count = ? WHERE key = ?").bind(nextCount, key).run();
+    if (nextCount > RATE_LIMIT_MAX_ATTEMPTS) {
+      logEvent("warn", "rate_limited", { action, ip });
+      return false;
+    }
+    return true;
+  } catch {
+    // Fail open gracefully if schema.sql hasn't created rate_limits yet
+    return true;
+  }
+}
+
 async function authDevice(env, req) {
   const tok = bearerToken(req);
   if (!tok) return null;
@@ -76,10 +120,20 @@ export default {
 
     try {
       if (method === "GET" && path === "/v1/health") {
-        return jsonResp({ ok: true, service: "acme-sync-worker", zero_knowledge: true });
+        return jsonResp({
+          ok: true,
+          service: "acme-sync-worker",
+          version: WORKER_VERSION,
+          zero_knowledge: true,
+          storage: "cloudflare-d1",
+          timestamp: new Date().toISOString(),
+        });
       }
 
       if (method === "POST" && path === "/v1/auth/register") {
+        const allowed = await checkRateLimit(env, request, "register");
+        if (!allowed) return jsonResp({ error: "Too many registration attempts. Please try again later." }, 429);
+
         const b = await request.json();
         const email = String(b.email || "").trim().toLowerCase();
         const authKey = String(b.auth_key || "");
@@ -106,10 +160,14 @@ export default {
             "INSERT INTO vaults (user_id, revision, envelope_json, updated_by_device, updated_at) VALUES (?, 0, '', '', ?)"
           ).bind(uid, now),
         ]);
+        logEvent("info", "user_registered", { user_id: uid });
         return jsonResp({ token, device_id: devId, revision: 0, user: { id: uid, email, display_name: displayName, plan_tier: "Free" } }, 201);
       }
 
       if (method === "POST" && path === "/v1/auth/login") {
+        const allowed = await checkRateLimit(env, request, "login");
+        if (!allowed) return jsonResp({ error: "Too many login attempts. Please wait 15 minutes and try again." }, 429);
+
         const b = await request.json();
         const email = String(b.email || "").trim().toLowerCase();
         const authKey = String(b.auth_key || "");
@@ -192,8 +250,35 @@ export default {
       const ctx = await authDevice(env, request);
       if (!ctx) return jsonResp({ error: "Unauthorized or revoked device session" }, 401);
 
+      if (method === "POST" && path === "/v1/auth/change-password") {
+        const b = await request.json();
+        const currentKey = String(b.current_auth_key_hex || b.current_auth_key || "");
+        const newKey = String(b.new_auth_key_hex || b.new_auth_key || "");
+        if (currentKey.length < 32 || newKey.length < 32) {
+          return jsonResp({ error: "Invalid current or new auth key" }, 400);
+        }
+        const user = await env.DB.prepare("SELECT auth_salt, auth_verifier FROM users WHERE id = ?").bind(ctx.user_id).first();
+        if (!user) return jsonResp({ error: "User not found" }, 404);
+        const { verifierHex } = await hashAuthKey(currentKey, user.auth_salt);
+        if (!timingSafeEq(verifierHex, user.auth_verifier)) {
+          return jsonResp({ error: "Current password is incorrect" }, 401);
+        }
+        const updated = await hashAuthKey(newKey);
+        await env.DB.prepare("UPDATE users SET auth_salt = ?, auth_verifier = ? WHERE id = ?")
+          .bind(updated.saltHex, updated.verifierHex, ctx.user_id).run();
+        return jsonResp({ ok: true });
+      }
+
       if (method === "GET" && path === "/v1/billing/plan") {
         return jsonResp({ email: ctx.email, plan_tier: ctx.plan_tier });
+      }
+
+      if (method === "PUT" && path === "/v1/billing/plan") {
+        const b = await request.json();
+        const requested = String(b.plan_tier || "Free");
+        const cleanTier = ["Free", "PLUS", "PRO", "MAX"].includes(requested) ? requested : "Free";
+        await env.DB.prepare("UPDATE users SET plan_tier = ? WHERE id = ?").bind(cleanTier, ctx.user_id).run();
+        return jsonResp({ ok: true, plan_tier: cleanTier });
       }
 
       if (method === "POST" && path === "/v1/shares") {
@@ -220,7 +305,12 @@ export default {
           "SELECT revision, envelope_json, updated_by_device, updated_at FROM vault_revisions WHERE user_id = ? AND revision = ?"
         ).bind(ctx.user_id, revNum).first();
         if (!row) return jsonResp({ error: "Revision not found" }, 404);
-        return jsonResp({ revision: Number(row.revision), envelope: JSON.parse(row.envelope_json), updated_by_device: row.updated_by_device, updated_at: row.updated_at });
+        return jsonResp({
+          revision: Number(row.revision),
+          envelope: JSON.parse(row.envelope_json),
+          updated_by_device: row.updated_by_device,
+          updated_at: row.updated_at,
+        });
       }
 
       if (method === "POST" && path === "/v1/auth/logout") {
@@ -292,7 +382,8 @@ export default {
 
       return jsonResp({ error: `Not found: ${path}` }, 404);
     } catch (err) {
-      return jsonResp({ error: `Internal error: ${err?.message || err}` }, 500);
+      logEvent("error", "unhandled_error", { path, method, message: String(err?.message || err) });
+      return jsonResp({ error: "Internal server error" }, 500);
     }
   },
 };

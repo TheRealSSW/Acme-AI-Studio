@@ -726,17 +726,86 @@ class DevFlowStore:
     # ------------------------------------------------------------------
     # Bootstrap / Workspace
     # ------------------------------------------------------------------
+    _ENCRYPTED_COLUMNS: Tuple[Tuple[str, str], ...] = (
+        ("api_keys", "secret_encrypted"),
+        ("databases", "password_encrypted"),
+        ("ai_accounts", "api_key_encrypted"),
+        ("passwords", "password_encrypted"),
+        ("passwords", "totp_secret_encrypted"),
+        ("secure_notes", "content_encrypted"),
+    )
+
+    def count_legacy_v1_secrets(self) -> int:
+        total = 0
+        with self._lock, self._connect() as conn:
+            for table, col in self._ENCRYPTED_COLUMNS:
+                try:
+                    row = conn.execute(
+                        f"SELECT COUNT(*) AS c FROM {table} WHERE {col} LIKE 'v1:%'"
+                    ).fetchone()
+                    if row:
+                        total += int(row["c"])
+                except sqlite3.OperationalError:
+                    continue
+        return total
+
+    def migrate_vault_to_v2(self) -> int:
+        """Re-encrypt all legacy v1: ciphertext cells in-place to AES-256-GCM (v2:)."""
+        if self.crypto.is_locked:
+            raise VaultLockedError("Unlock your vault before upgrading encryption to AES-256-GCM.")
+        migrated = 0
+        with self._lock, self._connect() as conn:
+            for table, col in self._ENCRYPTED_COLUMNS:
+                try:
+                    rows = conn.execute(
+                        f"SELECT id, {col} AS val FROM {table} WHERE {col} LIKE 'v1:%'"
+                    ).fetchall()
+                except sqlite3.OperationalError:
+                    continue
+                for r in rows:
+                    plaintext = self.crypto.decrypt(r["val"])
+                    new_token = self.crypto.encrypt(plaintext)
+                    conn.execute(
+                        f"UPDATE {table} SET {col} = ? WHERE id = ?",
+                        (new_token, r["id"]),
+                    )
+                    migrated += 1
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES ('encryption_algo', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (self.crypto.algorithm_name(),),
+            )
+            ws_row = conn.execute("SELECT id FROM workspaces ORDER BY created_at ASC LIMIT 1").fetchone()
+            ws_id = ws_row["id"] if ws_row else ""
+            conn.commit()
+        if migrated and ws_id:
+            self.log_activity(
+                ws_id,
+                "security",
+                "cipher_upgrade",
+                "Vault Encryption",
+                f"Migrated {migrated} secret(s) to {self.crypto.algorithm_name()}",
+            )
+        return migrated
+
     def get_vault_status(self) -> Dict[str, Any]:
         with self._lock, self._connect() as conn:
             db_settings = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings").fetchall()}
             settings = {**self.DEFAULT_SETTINGS, **db_settings}
+        kdf_iters = int(
+            (self.crypto._key_meta or {}).get("iterations")
+            or self.crypto.PBKDF2_ITERATIONS
+        )
         return {
             "encrypted": True,
             "locked": self.crypto.is_locked,
             "password_protected": self.crypto.is_password_protected,
             "status": "Locked" if self.crypto.is_locked else settings.get("sync_status", "Online"),
             "fingerprint": self.crypto.fingerprint(),
-            "algorithm": settings.get("encryption_algo", "SHA-256 Stream + HMAC-SHA256"),
+            "algorithm": self.crypto.algorithm_name(),
+            "cipher_version": self.crypto.VERSION,
+            "kdf_iterations": kdf_iters,
+            "legacy_v1_count": self.count_legacy_v1_secrets(),
             "db_path": str(self.db_path),
             "auto_lock_minutes": int(settings.get("auto_lock_minutes") or 30),
         }
@@ -759,7 +828,13 @@ class DevFlowStore:
                         "password_protected": self.crypto.is_password_protected,
                         "status": "Locked",
                         "fingerprint": self.crypto.fingerprint(),
-                        "algorithm": settings.get("encryption_algo", "SHA-256 Stream + HMAC-SHA256"),
+                        "algorithm": self.crypto.algorithm_name(),
+                        "cipher_version": self.crypto.VERSION,
+                        "kdf_iterations": int(
+                            (self.crypto._key_meta or {}).get("iterations")
+                            or self.crypto.PBKDF2_ITERATIONS
+                        ),
+                        "legacy_v1_count": self.count_legacy_v1_secrets(),
                         "db_path": str(self.db_path),
                         "auto_lock_minutes": int(settings.get("auto_lock_minutes") or 30),
                     },
@@ -953,7 +1028,13 @@ class DevFlowStore:
                 "password_protected": self.crypto.is_password_protected,
                 "status": settings.get("sync_status", "Online"),
                 "fingerprint": self.crypto.fingerprint(),
-                "algorithm": settings.get("encryption_algo", "SHA-256 Stream + HMAC-SHA256"),
+                "algorithm": self.crypto.algorithm_name(),
+                "cipher_version": self.crypto.VERSION,
+                "kdf_iterations": int(
+                    (self.crypto._key_meta or {}).get("iterations")
+                    or self.crypto.PBKDF2_ITERATIONS
+                ),
+                "legacy_v1_count": self.count_legacy_v1_secrets(),
                 "db_path": str(self.db_path),
                 "auto_lock_minutes": int(settings.get("auto_lock_minutes") or 30),
             },

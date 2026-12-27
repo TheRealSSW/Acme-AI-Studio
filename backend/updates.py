@@ -5,9 +5,27 @@ from __future__ import annotations
 from typing import Any, Dict, List, Tuple
 
 
-APP_VERSION = "2.4.0"
+APP_VERSION = "3.0.0"
 
 RELEASES: List[Dict[str, Any]] = [
+    {
+        "version": "3.0.0",
+        "date": "2026-12-27",
+        "title": "Production-Ready Security, Auto-Updater & Cloudflare Workers Sync",
+        "summary": (
+            "Acme AI Studio v3.0.0 upgrades vault cryptography to NIST SP 800-38D AES-256-GCM "
+            "(OpenSSL EVP with verified pure-Python fallback) + PBKDF2-SHA256 600k iterations, adds "
+            "real in-app auto-updates via GitHub Releases, hardens the deployable Cloudflare Workers "
+            "+ D1 sync backend with an in-app URL configurator & live connection tester, and adds a "
+            "Security Health Checklist with redacted diagnostics."
+        ),
+        "changes": [
+            {"type": "new", "text": "AES-256-GCM Vault & Cloud Sync Encryption (v2): upgrades all new secrets and cloud snapshots to NIST SP 800-38D AES-256-GCM with 128-bit auth tags, AAD binding, and OWASP PBKDF2-SHA256 600,000 iterations. Fully backward-compatible with v1 secrets, plus a 1-click upgrade button in Settings."},
+            {"type": "new", "text": "Real In-App Auto-Updater (GitHub Releases): powered by electron-updater with live download progress bar, Restart & Install button, System Tray 'Check for Updates…', Topbar update pill, and clean GitHub Releases fallback on unsigned macOS/Linux builds."},
+            {"type": "new", "text": "Production Cloudflare Workers Sync Backend + In-App Configurator: added PUT /v1/billing/plan, POST /v1/auth/change-password, D1 rate limiting, security headers, observability traces, and a 3-step deployment README. Paste your Workers URL on the Login Gate or Settings with live Test Connection latency check."},
+            {"type": "new", "text": "Security Health Checklist & Redacted Diagnostics: 5-point readiness checklist in Settings plus 1-click Copy Redacted Diagnostics (zero secrets leaked)."},
+        ],
+    },
     {
         "version": "2.4.0",
         "date": "2026-12-27",

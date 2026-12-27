@@ -6,11 +6,11 @@ Central living document tracking planned **MAJOR features**, **new tabs**, **det
 
 ---
 
-## Product Vision & Current Baseline (`v1.8.0`)
+## Product Vision & Current Baseline (`v3.0.0`)
 
-Acme AI Studio is a cross-platform native desktop executable (Windows `.exe`, macOS `.dmg`/`.zip`, Linux `.AppImage`/`.deb`) combining:
-- Zero-knowledge encrypted API Key & PAT Vault (with Master Password, idle auto-lock, `.acmevault` backup/restore, live read-only verification, expiry alerts, and rotation history)
-- Zero-knowledge cross-device Account Login & Automatic E2EE Cloud Sync (Cloud Drive Folder or HTTPS Sync Server / Cloudflare Worker)
+Acme AI Studio is a production-ready cross-platform native desktop executable (Windows `.exe` with `electron-updater` auto-updates, macOS `.app` zip, Linux Setup/portable) combining:
+- NIST SP 800-38D **AES-256-GCM** encrypted API Key, PAT, Password, Live 2FA, Notes & SSH Vault (PBKDF2-SHA256 600k master password, idle auto-lock, `.acmevault` backup/restore, live verification, expiry alerts, rotation history)
+- Forced Login Gate (`Remember this device` off by default) + zero-knowledge cross-device E2EE Cloud Sync (Cloud Drive Folder, local Python backend, or deployable **Cloudflare Workers + D1** backend with in-app URL configurator & live tester)
 - Connected Databases & live SQLite Studio
 - Projects & Cloud Storage Organizer (`.env` export + native pickers)
 - Unified AI Hub (embedded Claude, Gemini, AI Studio, ChatGPT, Perplexity + Local Agents + Compare Mode + Prompt Library)

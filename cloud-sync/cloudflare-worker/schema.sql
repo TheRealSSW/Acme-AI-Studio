@@ -38,9 +38,18 @@ CREATE TABLE IF NOT EXISTS vault_revisions (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
+CREATE INDEX IF NOT EXISTS idx_vault_revisions_user_rev
+  ON vault_revisions (user_id, revision DESC);
+
 CREATE TABLE IF NOT EXISTS one_time_shares (
   id TEXT PRIMARY KEY,
   encrypted_blob_json TEXT NOT NULL,
   expires_at TEXT NOT NULL,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  window_start INTEGER NOT NULL
 );

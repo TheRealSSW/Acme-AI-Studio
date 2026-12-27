@@ -1,0 +1,17 @@
+{
+  "name": "acme-ai-studio-sync-worker",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Zero-knowledge E2EE cloud sync backend for Acme AI Studio (Cloudflare Workers + D1)",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:create": "wrangler d1 create acme-sync-db",
+    "db:init": "wrangler d1 execute acme-sync-db --remote --file=./schema.sql",
+    "db:init:local": "wrangler d1 execute acme-sync-db --local --file=./schema.sql",
+    "types": "wrangler types"
+  },
+  "devDependencies": {
+    "wrangler": "^3.100.0"
+  }
+}

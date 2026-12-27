@@ -20,7 +20,223 @@ const net = require("net");
 const os = require("os");
 const path = require("path");
 const http = require("http");
+const https = require("https");
 const providerBridge = require("./providerBridge");
+
+let autoUpdater = null;
+try {
+  ({ autoUpdater } = require("electron-updater"));
+} catch (err) {
+  autoUpdater = null;
+}
+
+const GITHUB_RELEASES_API = "https://api.github.com/repos/TheRealSSW/Acme-AI-Studio/releases/latest";
+const GITHUB_RELEASES_PAGE = "https://github.com/TheRealSSW/Acme-AI-Studio/releases/latest";
+
+let updaterState = {
+  status: "idle", // idle | checking | available | not-available | downloading | downloaded | error
+  currentVersion: app.getVersion(),
+  latestVersion: app.getVersion(),
+  releaseName: "",
+  releaseUrl: GITHUB_RELEASES_PAGE,
+  releaseNotes: "",
+  progress: 0,
+  manualDownloadOnly: false,
+  error: "",
+  checkedAt: "",
+};
+let updaterInitialized = false;
+
+function broadcastUpdaterState(patch = {}) {
+  updaterState = { ...updaterState, ...patch, currentVersion: app.getVersion() };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      mainWindow.webContents.send("updater:status", updaterState);
+    } catch {}
+  }
+  return updaterState;
+}
+
+function compareSemver(a, b) {
+  const pa = String(a || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
+
+function fetchLatestGitHubRelease() {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      GITHUB_RELEASES_API,
+      { headers: { "User-Agent": `AcmeAIStudio/${app.getVersion()}`, Accept: "application/vnd.github+json" } },
+      (res) => {
+        let body = "";
+        res.on("data", (c) => { body += c.toString("utf8"); });
+        res.on("end", () => {
+          if (res.statusCode !== 200) return reject(new Error(`GitHub API HTTP ${res.statusCode}`));
+          try {
+            const rel = JSON.parse(body);
+            resolve({
+              tag: String(rel.tag_name || "").replace(/^v/i, ""),
+              name: String(rel.name || rel.tag_name || ""),
+              url: String(rel.html_url || GITHUB_RELEASES_PAGE),
+              notes: String(rel.body || "").slice(0, 1200),
+            });
+          } catch (e) {
+            reject(e);
+          }
+        });
+      }
+    );
+    req.on("error", reject);
+    req.setTimeout(8000, () => {
+      req.destroy(new Error("Update check timed out"));
+    });
+  });
+}
+
+function initAutoUpdater() {
+  if (updaterInitialized) return;
+  updaterInitialized = true;
+  if (!autoUpdater || !app.isPackaged) return;
+  try {
+    autoUpdater.autoDownload = false;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.allowDowngrade = false;
+
+    autoUpdater.on("checking-for-update", () => {
+      broadcastUpdaterState({ status: "checking", error: "", progress: 0 });
+    });
+    autoUpdater.on("update-available", (info) => {
+      const ver = String(info?.version || "").replace(/^v/i, "");
+      const canInPlace = process.platform === "win32";
+      broadcastUpdaterState({
+        status: "available",
+        latestVersion: ver || updaterState.latestVersion,
+        releaseName: `v${ver}`,
+        releaseUrl: ver ? `https://github.com/TheRealSSW/Acme-AI-Studio/releases/tag/v${ver}` : GITHUB_RELEASES_PAGE,
+        releaseNotes: typeof info?.releaseNotes === "string" ? info.releaseNotes.slice(0, 1200) : "",
+        manualDownloadOnly: !canInPlace,
+        checkedAt: new Date().toISOString(),
+        error: "",
+      });
+    });
+    autoUpdater.on("update-not-available", () => {
+      broadcastUpdaterState({
+        status: "not-available",
+        latestVersion: app.getVersion(),
+        progress: 0,
+        manualDownloadOnly: false,
+        checkedAt: new Date().toISOString(),
+        error: "",
+      });
+    });
+    autoUpdater.on("download-progress", (prog) => {
+      broadcastUpdaterState({
+        status: "downloading",
+        progress: Math.max(0, Math.min(100, Math.round(prog?.percent || 0))),
+        error: "",
+      });
+    });
+    autoUpdater.on("update-downloaded", (info) => {
+      const ver = String(info?.version || updaterState.latestVersion).replace(/^v/i, "");
+      broadcastUpdaterState({
+        status: "downloaded",
+        latestVersion: ver,
+        progress: 100,
+        manualDownloadOnly: false,
+        error: "",
+      });
+      try {
+        new Notification({
+          title: "Acme AI Studio Update Ready",
+          body: `Version ${ver} has been downloaded. Restart from Settings or the top bar to install.`,
+        }).show();
+      } catch {}
+    });
+    autoUpdater.on("error", (err) => {
+      logDiag(`autoUpdater error: ${err?.message || err}`);
+      broadcastUpdaterState({
+        status: "error",
+        manualDownloadOnly: true,
+        error: err?.message || "Auto-update failed. You can download the latest release directly from GitHub.",
+      });
+    });
+  } catch (err) {
+    logDiag(`initAutoUpdater warning: ${err?.message || err}`);
+  }
+}
+
+async function checkForAppUpdates({ manual = false } = {}) {
+  initAutoUpdater();
+  broadcastUpdaterState({ status: "checking", error: "", progress: 0 });
+
+  // On packaged Windows NSIS, try native electron-updater first
+  if (autoUpdater && app.isPackaged && process.platform === "win32") {
+    try {
+      const res = await autoUpdater.checkForUpdates();
+      if (res?.updateInfo) return updaterState;
+    } catch (err) {
+      logDiag(`electron-updater check failed, falling back to GitHub API: ${err?.message || err}`);
+    }
+  }
+
+  // Fallback (macOS unsigned, Linux AppImage/tarball, dev mode, or missing latest.yml)
+  try {
+    const rel = await fetchLatestGitHubRelease();
+    const isNewer = compareSemver(rel.tag, app.getVersion()) > 0;
+    return broadcastUpdaterState({
+      status: isNewer ? "available" : "not-available",
+      latestVersion: rel.tag || app.getVersion(),
+      releaseName: rel.name,
+      releaseUrl: rel.url || GITHUB_RELEASES_PAGE,
+      releaseNotes: rel.notes,
+      manualDownloadOnly: process.platform !== "win32" || !app.isPackaged,
+      checkedAt: new Date().toISOString(),
+      error: "",
+    });
+  } catch (err) {
+    return broadcastUpdaterState({
+      status: manual ? "error" : "idle",
+      error: manual ? (err?.message || "Could not check GitHub Releases.") : "",
+      checkedAt: new Date().toISOString(),
+    });
+  }
+}
+
+async function downloadAppUpdate() {
+  if (!autoUpdater || !app.isPackaged || updaterState.manualDownloadOnly) {
+    shell.openExternal(updaterState.releaseUrl || GITHUB_RELEASES_PAGE);
+    return updaterState;
+  }
+  try {
+    broadcastUpdaterState({ status: "downloading", progress: 1, error: "" });
+    await autoUpdater.downloadUpdate();
+    return updaterState;
+  } catch (err) {
+    logDiag(`downloadUpdate fallback to browser: ${err?.message || err}`);
+    broadcastUpdaterState({
+      status: "available",
+      manualDownloadOnly: true,
+      error: "In-app download unavailable on this build — opening GitHub Releases instead.",
+    });
+    shell.openExternal(updaterState.releaseUrl || GITHUB_RELEASES_PAGE);
+    return updaterState;
+  }
+}
+
+function installAppUpdate() {
+  if (autoUpdater && app.isPackaged && updaterState.status === "downloaded") {
+    isQuitting = true;
+    stopBackend();
+    autoUpdater.quitAndInstall(false, true);
+    return { ok: true };
+  }
+  shell.openExternal(updaterState.releaseUrl || GITHUB_RELEASES_PAGE);
+  return { ok: false, openedBrowser: true };
+}
 
 // Use a local userData directory on Windows so Chromium cache/LevelDB/cookies never hit UNC roaming profiles
 function configureLocalUserData() {
@@ -752,6 +968,16 @@ function createSystemTray() {
       },
       { label: "Quick-Copy Spotlight (Ctrl+Shift+Space)", click: () => toggleSpotlightWindow() },
       { label: "Floating Mini AI", click: () => openPopoutWindow("mini-ai") },
+      {
+        label: "Check for Updates…",
+        click: () => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.show();
+            mainWindow.focus();
+          }
+          checkForAppUpdates({ manual: true }).catch(() => {});
+        },
+      },
       { type: "separator" },
       {
         label: "Quit Acme AI Studio",
@@ -949,6 +1175,11 @@ function registerIpc() {
     }
     return { ok: false };
   });
+
+  ipcMain.handle("updater:getState", () => updaterState);
+  ipcMain.handle("updater:check", () => checkForAppUpdates({ manual: true }));
+  ipcMain.handle("updater:download", () => downloadAppUpdate());
+  ipcMain.handle("updater:install", () => installAppUpdate());
 
   ipcMain.handle("window:openLayout", (_evt, { preset = "developer" } = {}) => {
     if (preset === "developer") {
@@ -1312,6 +1543,12 @@ if (gotSingleInstanceLock) {
     createWindow()
       .then(() => {
         createSystemTray();
+        initAutoUpdater();
+        if (app.isPackaged) {
+          setTimeout(() => {
+            checkForAppUpdates({ manual: false }).catch(() => {});
+          }, 10000);
+        }
         try {
           globalShortcut.register("CommandOrControl+Shift+Space", () => toggleSpotlightWindow());
         } catch (err) {

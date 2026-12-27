@@ -1,12 +1,16 @@
-"""Pure-stdlib authenticated encryption at rest for DevFlow Studio secrets.
+"""Authenticated encryption at rest for Acme AI Studio secrets.
 
-Format: v1:<base64_nonce>:<base64_ciphertext>:<base64_hmac_sha256>
-Uses PBKDF2-HMAC-SHA256-derived stream XOR with independent encryption and MAC
-subkeys and constant-time HMAC verification (encrypt-then-MAC).
+Format v2 (default): v2:<base64url_nonce_12>:<base64url_ciphertext>:<base64url_gcm_tag_16>
+  - NIST SP 800-38D AES-256-GCM (OpenSSL EVP_aes_256_gcm via ctypes, verified pure-Python fallback)
+  - 96-bit CSPRNG nonce, 128-bit authentication tag, AAD domain binding ("v2:")
+  - PBKDF2-HMAC-SHA256 (600,000 iterations per OWASP guidance) for master password & backup wraps
 
-Supports both:
-- Legacy unprotected `.vault.key` (raw base64 32-byte master key)
-- Master-password protected `.vault.key` (JSON `acme-vault-key-v2`, wrapped via PBKDF2 310k)
+Format v1 (legacy read-only compatibility): v1:<base64url_nonce_16>:<base64url_ciphertext>:<base64url_hmac_sha256>
+  - Transparently decrypted on read and seamlessly upgraded to v2 on write or via migrate_vault_to_v2().
+
+Supports:
+- Unprotected `.vault.key` (raw base64 32-byte master key)
+- Master-password protected `.vault.key` (JSON `acme-vault-key-v2`, wrapped with AES-256-GCM)
 - Portable encrypted `.acmevault` backup blobs (`acme-vault-backup-v1`)
 """
 
@@ -22,6 +26,8 @@ import stat
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
+
+from backend import aes_gcm
 
 
 class VaultError(RuntimeError):
@@ -81,8 +87,17 @@ def _keystream(enc_key: bytes, nonce: bytes, length: int) -> bytes:
 
 
 def _encrypt_bytes_with_subkeys(
-    data: bytes, enc_key: bytes, mac_key: bytes, version: str = "v1"
+    data: bytes, enc_key: bytes, mac_key: bytes, version: str = "v2"
 ) -> str:
+    if version == "v2":
+        nonce = secrets.token_bytes(12)
+        ciphertext, tag = aes_gcm.aes256_gcm_encrypt(enc_key, nonce, data, aad=b"v2:")
+        b64_n = base64.urlsafe_b64encode(nonce).decode("ascii")
+        b64_c = base64.urlsafe_b64encode(ciphertext).decode("ascii")
+        b64_t = base64.urlsafe_b64encode(tag).decode("ascii")
+        return f"v2:{b64_n}:{b64_c}:{b64_t}"
+
+    # Legacy v1 encrypt-then-MAC (retained for backward-compat testing)
     nonce = secrets.token_bytes(16)
     stream = _keystream(enc_key, nonce, len(data))
     ciphertext = bytes(a ^ b for a, b in zip(data, stream))
@@ -95,12 +110,14 @@ def _encrypt_bytes_with_subkeys(
 
 
 def _decrypt_bytes_with_subkeys(
-    token: str, enc_key: bytes, mac_key: bytes, version: str = "v1", err_msg: Optional[str] = None
+    token: str, enc_key: bytes, mac_key: bytes, version: Optional[str] = None, err_msg: Optional[str] = None
 ) -> bytes:
     parts = (token or "").split(":")
-    if len(parts) != 4 or parts[0] != version:
+    if len(parts) != 4:
         raise VaultError("Unsupported ciphertext format")
-    _, b64_n, b64_c, b64_t = parts
+    tok_ver, b64_n, b64_c, b64_t = parts
+    if tok_ver not in ("v1", "v2"):
+        raise VaultError("Unsupported ciphertext format")
     try:
         nonce = base64.urlsafe_b64decode(b64_n.encode("ascii"))
         ciphertext = base64.urlsafe_b64decode(b64_c.encode("ascii"))
@@ -108,7 +125,13 @@ def _decrypt_bytes_with_subkeys(
     except Exception as exc:
         raise VaultError("Malformed base64 ciphertext") from exc
 
-    mac_input = f"{version}:".encode("ascii") + nonce + ciphertext
+    if tok_ver == "v2":
+        try:
+            return aes_gcm.aes256_gcm_decrypt(enc_key, nonce, ciphertext, tag, aad=b"v2:")
+        except aes_gcm.AESGCMError as exc:
+            raise VaultError(err_msg or "Vault integrity check failed (AES-256-GCM tag mismatch or wrong key)") from exc
+
+    mac_input = b"v1:" + nonce + ciphertext
     expected = hmac.new(mac_key, mac_input, hashlib.sha256).digest()
     if not hmac.compare_digest(tag, expected):
         raise VaultError(err_msg or "Vault integrity check failed (ciphertext tampered or wrong key)")
@@ -120,10 +143,14 @@ def _decrypt_bytes_with_subkeys(
 class VaultCrypto:
     """Encrypts and decrypts secrets using a local 256-bit master key."""
 
-    VERSION = "v1"
+    VERSION = "v2"
     KEY_FILE_FORMAT = "acme-vault-key-v2"
     BACKUP_FORMAT = "acme-vault-backup-v1"
-    PBKDF2_ITERATIONS = 310000
+    PBKDF2_ITERATIONS = 600000
+
+    @classmethod
+    def algorithm_name(cls) -> str:
+        return aes_gcm.engine_name()
 
     def __init__(self, key_path: Path) -> None:
         self.key_path = Path(key_path)

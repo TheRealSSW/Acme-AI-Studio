@@ -323,6 +323,19 @@ function patchLiveStudioDom(snap) {
   }
 }
 
+if (window.acmeDesktop?.onUpdateStatus) {
+  window.acmeDesktop.updaterGetState?.().then((st) => {
+    if (st) {
+      state.updater = st;
+      if (state.data) render();
+    }
+  }).catch(() => {});
+  window.acmeDesktop.onUpdateStatus((st) => {
+    state.updater = st;
+    if (state.data) render();
+  });
+}
+
 if (window.acmeDesktop?.onEmbedState) {
   window.acmeDesktop.onEmbedState((payload) => {
     if (!payload?.id) return;
@@ -900,6 +913,14 @@ function renderTopbar() {
           ${esc(state.data?.entitlements?.plan_tier === "Free" ? "Upgrade" : state.data?.entitlements?.plan_tier || "Upgrade")}
         </button>
 
+        ${
+          state.updater?.status === "downloaded"
+            ? `<button class="topbar-update-pill ready" data-action="updater-install" title="Restart to install v${esc(state.updater.latestVersion)}">↻ Install v${esc(state.updater.latestVersion)}</button>`
+            : state.updater?.status === "available"
+            ? `<button class="topbar-update-pill" data-action="open-settings" title="Update available: v${esc(state.updater.latestVersion)}">↓ v${esc(state.updater.latestVersion)}</button>`
+            : ""
+        }
+
         <button class="topbar-lock-btn" data-action="open-spotlight-popout" title="Quick-Copy Spotlight (Ctrl+Shift+Space)">${uiIcon("bolt", 13)}</button>
 
         <button class="topbar-sync-btn" data-action="open-account-sync" title="${state.data?.sync?.logged_in ? `Synced as ${esc(state.data.sync.email)}` : "Sign in to sync across devices"}">
@@ -1215,8 +1236,24 @@ function renderAuthGate() {
                     }
                   </div>`
                 : `<div class="form-field full">
-                    <label class="form-label">Sync Server URL</label>
-                    <input name="server_url" type="url" class="form-input" value="${esc(serverVal)}" placeholder="${esc(defaultServer)}" />
+                    <label class="form-label">Cloud Backend URL (Cloudflare Workers or Self-Hosted)</label>
+                    <input id="auth-gate-server" name="server_url" type="url" class="form-input" value="${esc(serverVal)}" placeholder="https://acme-ai-studio-sync.<subdomain>.workers.dev" />
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                      <button type="button" class="btn btn-secondary btn-sm" data-action="auth-test-server">Test Connection</button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-action="auth-save-server">Save as Default</button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-action="auth-reset-server">Use Local</button>
+                    </div>
+                    ${
+                      state.authServerProbe
+                        ? `<div class="probe-status-pill ${state.authServerProbe.ok ? "ok" : "err"}" style="margin-top:6px">
+                            ${
+                              state.authServerProbe.ok
+                                ? `✓ ${esc(state.authServerProbe.service || "sync-server")}${state.authServerProbe.version ? ` v${esc(state.authServerProbe.version)}` : ""} · ${state.authServerProbe.latency_ms}ms · Zero-Knowledge`
+                                : `✗ ${esc(state.authServerProbe.error || "Connection failed")}`
+                            }
+                          </div>`
+                        : ""
+                    }
                   </div>`
             }
           </div>
@@ -1227,7 +1264,7 @@ function renderAuthGate() {
         </button>
 
         <div style="font-size:10.5px;color:var(--text-subtle);text-align:center;line-height:1.4">
-          Zero-knowledge PBKDF2-SHA256 (310k) encryption — your vault secrets never leave this device unencrypted.
+          Zero-knowledge AES-256-GCM &amp; PBKDF2-SHA256 encryption — your vault secrets never leave this device unencrypted.
         </div>
       </form>
     </div>
@@ -1528,6 +1565,8 @@ document.addEventListener("click", async (e) => {
           const fd = new FormData(f);
           state.authEmailDraft = String(fd.get("email") || "");
           state.authDisplayDraft = String(fd.get("display_name") || state.authDisplayDraft || "");
+          if (fd.has("server_url")) state.authServerDraft = String(fd.get("server_url") || "");
+          if (fd.has("sync_folder")) state.authFolderDraft = String(fd.get("sync_folder") || "");
           state.authRememberDraft = Boolean(f.querySelector('[name="remember_device"]')?.checked);
         }
         state.authBackendMode = actionEl.dataset.backend === "folder" ? "folder" : "server";
@@ -1548,6 +1587,164 @@ document.addEventListener("click", async (e) => {
         state.authFolderDraft = actionEl.dataset.path || "";
         const inp = document.getElementById("auth-gate-folder");
         if (inp) inp.value = state.authFolderDraft;
+        return;
+      }
+      case "auth-test-server": {
+        const inp = document.getElementById("auth-gate-server");
+        const url = (inp?.value || state.data?.sync?.default_server_url || "").trim();
+        state.authServerDraft = url;
+        state.authServerProbe = null;
+        actionEl.disabled = true;
+        actionEl.textContent = "Testing…";
+        try {
+          state.authServerProbe = await api.syncTestServer(url);
+        } catch (err) {
+          state.authServerProbe = { ok: false, error: err.message };
+        }
+        render();
+        return;
+      }
+      case "auth-save-server": {
+        const inp = document.getElementById("auth-gate-server");
+        const url = (inp?.value || "").trim();
+        try {
+          const sy = await api.syncSetDefaultServer(url);
+          if (state.data) state.data.sync = sy;
+          state.authServerDraft = url || sy.default_server_url;
+          toast(url ? "Default cloud backend saved" : "Reset to local embedded backend", "success");
+          render();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+        return;
+      }
+      case "auth-reset-server": {
+        try {
+          const sy = await api.syncSetDefaultServer("");
+          if (state.data) state.data.sync = sy;
+          state.authServerDraft = sy.default_server_url;
+          state.authServerProbe = null;
+          toast("Reset to local embedded backend (127.0.0.1:4899)", "success");
+          render();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+        return;
+      }
+      case "settings-test-server": {
+        const inp = document.getElementById("settings-sync-server-url");
+        const url = (inp?.value || state.data?.sync?.default_server_url || "").trim();
+        state.settingsServerDraft = url;
+        actionEl.disabled = true;
+        actionEl.textContent = "Testing…";
+        try {
+          state.settingsServerProbe = await api.syncTestServer(url);
+        } catch (err) {
+          state.settingsServerProbe = { ok: false, error: err.message };
+        }
+        render();
+        return;
+      }
+      case "settings-save-server": {
+        const inp = document.getElementById("settings-sync-server-url");
+        const url = (inp?.value || "").trim();
+        try {
+          const sy = await api.syncSetDefaultServer(url);
+          if (state.data) state.data.sync = sy;
+          state.settingsServerDraft = url || sy.default_server_url;
+          toast(url ? "Cloud backend saved as default" : "Reset to local embedded backend", "success");
+          render();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+        return;
+      }
+      case "settings-reset-server": {
+        try {
+          const sy = await api.syncSetDefaultServer("");
+          if (state.data) state.data.sync = sy;
+          state.settingsServerDraft = sy.default_server_url;
+          state.settingsServerProbe = null;
+          toast("Reset to local embedded backend (127.0.0.1:4899)", "success");
+          render();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+        return;
+      }
+      case "updater-check": {
+        if (window.acmeDesktop?.updaterCheck) {
+          state.updater = { ...(state.updater || {}), status: "checking", error: "" };
+          render();
+          try {
+            state.updater = await window.acmeDesktop.updaterCheck();
+          } catch (err) {
+            state.updater = { ...(state.updater || {}), status: "error", error: err.message };
+          }
+          render();
+        } else {
+          window.open("https://github.com/TheRealSSW/Acme-AI-Studio/releases/latest", "_blank");
+        }
+        return;
+      }
+      case "updater-download": {
+        if (window.acmeDesktop?.updaterDownload) {
+          state.updater = await window.acmeDesktop.updaterDownload();
+          render();
+        } else {
+          window.open(state.updater?.releaseUrl || "https://github.com/TheRealSSW/Acme-AI-Studio/releases/latest", "_blank");
+        }
+        return;
+      }
+      case "updater-install": {
+        if (window.acmeDesktop?.updaterInstall) {
+          await window.acmeDesktop.updaterInstall();
+        } else {
+          window.open(state.updater?.releaseUrl || "https://github.com/TheRealSSW/Acme-AI-Studio/releases/latest", "_blank");
+        }
+        return;
+      }
+      case "open-releases-page": {
+        const target = actionEl.dataset.url || state.updater?.releaseUrl || "https://github.com/TheRealSSW/Acme-AI-Studio/releases/latest";
+        if (window.acmeDesktop?.openExternal) await window.acmeDesktop.openExternal({ url: target });
+        else window.open(target, "_blank");
+        return;
+      }
+      case "migrate-vault-v2": {
+        actionEl.disabled = true;
+        actionEl.textContent = "Upgrading…";
+        try {
+          const res = await api.vaultMigrateV2();
+          if (state.data && res.vault) state.data.vault = res.vault;
+          toast(`Upgraded ${res.migrated || 0} secret(s) to AES-256-GCM`, "success");
+          await refresh(true);
+        } catch (err) {
+          toast(err.message, "error");
+          render();
+        }
+        return;
+      }
+      case "copy-diagnostics": {
+        const v = state.data?.vault || {};
+        const sy = state.data?.sync || {};
+        const diag = {
+          app: "Acme AI Studio",
+          version: state.data?.update_info?.current_version || state.data?.app_version || "3.0.0",
+          platform: window.acmeDesktop?.platform || navigator.platform,
+          electron: Boolean(window.acmeDesktop?.isElectron),
+          cipher: v.algorithm || "unknown",
+          cipher_version: v.cipher_version || "unknown",
+          kdf_iterations: v.kdf_iterations || 0,
+          legacy_v1_count: v.legacy_v1_count || 0,
+          master_password_set: Boolean(v.password_protected),
+          sync_mode: sy.mode || "signed_out",
+          sync_status: sy.status || "unknown",
+          sync_backend_online: Boolean(sy.backend_online),
+          sync_server_configured: Boolean(sy.configured_server_url),
+          updater_status: state.updater?.status || "idle",
+          timestamp: new Date().toISOString(),
+        };
+        await copyToClipboard(JSON.stringify(diag, null, 2), "Redacted diagnostics copied");
         return;
       }
 

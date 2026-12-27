@@ -50,6 +50,7 @@ export const api = {
   vaultLock: () => request("/api/vault/lock", { method: "POST" }),
   vaultSetPassword: (currentPassword, newPassword) =>
     request("/api/vault/password", { method: "POST", body: { current_password: currentPassword, new_password: newPassword } }),
+  vaultMigrateV2: () => request("/api/vault/migrate-v2", { method: "POST" }),
   exportEncryptedVault: (passphrase) =>
     request("/api/vault/export-encrypted", { method: "POST", body: { passphrase } }),
   importEncryptedVault: (backupData, passphrase, mode = "merge") =>
@@ -62,6 +63,8 @@ export const api = {
   syncLogout: () => request("/api/sync/logout", { method: "POST" }),
   syncNow: (direction = "auto") => request("/api/sync/now", { method: "POST", body: { direction } }),
   syncUpdateSettings: (data) => request("/api/sync/settings", { method: "PUT", body: data }),
+  syncTestServer: (serverUrl) => request("/api/sync/test-server", { method: "POST", body: { server_url: serverUrl } }),
+  syncSetDefaultServer: (serverUrl) => request("/api/sync/default-server", { method: "PUT", body: { server_url: serverUrl } }),
   syncDevices: () => request("/api/sync/devices"),
   syncRevokeDevice: (id) => request(`/api/sync/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
 

@@ -268,7 +268,7 @@ export function renderSettingsView() {
               </span>
             </div>
             <div style="font-size:11px;color:var(--text-muted);margin-bottom:8px">
-              ${v.password_protected ? "Your vault key is wrapped with PBKDF2-SHA256 (310,000 iterations) and locks automatically when idle." : "Protect your local vault key with a master password to enable the Lock Screen and auto-lock."}
+              ${v.password_protected ? `Your vault key is wrapped with PBKDF2-SHA256 (${Number(v.kdf_iterations || 600000).toLocaleString()} iterations) + AES-256-GCM and locks automatically when idle.` : "Protect your local vault key with a master password to enable the Lock Screen and auto-lock."}
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               ${
@@ -318,33 +318,101 @@ export function renderSettingsView() {
         </form>
       </div>
 
-      <!-- Vault Status & Data Management -->
+      <!-- Vault Status & Security Health Checklist -->
       <div class="resource-card" style="gap:12px">
         <div>
-          <div class="resource-card-name">Vault Status &amp; Data Reset</div>
-          <div class="view-subtitle">Local encryption health and workspace reset tools</div>
+          <div class="resource-card-name">Vault Status &amp; Security Health</div>
+          <div class="view-subtitle">Cryptographic integrity, production readiness checks, and redacted diagnostics</div>
         </div>
         <div class="project-link-grid">
-          <div class="project-link-row"><span class="project-link-key">Version</span><span class="project-link-val"><code>v${esc(u.current_version || state.data?.app_version || "2.3.0")}</code></span></div>
-          <div class="project-link-row"><span class="project-link-key">Vault</span><span class="project-link-val" style="color:var(--green-text)">Encrypted &amp; ${esc(v.status)}</span></div>
-          <div class="project-link-row"><span class="project-link-key">Password</span><span class="project-link-val">${v.password_protected ? "Protected (PBKDF2 310k)" : "Unprotected"}</span></div>
-          <div class="project-link-row"><span class="project-link-key">Cipher</span><span class="project-link-val">${esc(v.algorithm)}</span></div>
+          <div class="project-link-row"><span class="project-link-key">Version</span><span class="project-link-val"><code>v${esc(u.current_version || state.data?.app_version || "3.0.0")}</code></span></div>
+          <div class="project-link-row"><span class="project-link-key">Cipher</span><span class="project-link-val" style="color:var(--green-text)">${esc(v.algorithm || "AES-256-GCM")}</span></div>
+          <div class="project-link-row"><span class="project-link-key">KDF</span><span class="project-link-val">PBKDF2-SHA256 (${Number(v.kdf_iterations || 600000).toLocaleString()})</span></div>
           <div class="project-link-row"><span class="project-link-key">Key Print</span><span class="project-link-val"><code>${esc(v.fingerprint)}</code></span></div>
           <div class="project-link-row"><span class="project-link-key">Database</span><span class="project-link-val"><code title="${esc(v.db_path || "data/devflow.db")}" style="word-break:break-all;font-size:10.5px">${esc(v.db_path || "data/devflow.db")}</code></span></div>
         </div>
+        ${(() => {
+          const sy = state.data?.sync || {};
+          const legacyCount = Number(v.legacy_v1_count || 0);
+          const checks = [
+            { ok: String(v.algorithm || "").includes("AES-256-GCM") && legacyCount === 0, label: "AES-256-GCM Vault Encryption", meta: legacyCount > 0 ? `${legacyCount} legacy v1` : "All v2 GCM" },
+            { ok: true, label: "Forced Login Gate", meta: sy.remember_device ? "Remembered" : "Prompt every launch" },
+            { ok: Boolean(v.password_protected), label: "Master Password Lock", meta: v.password_protected ? "Active" : "Optional" },
+            { ok: Boolean(sy.backend_online || sy.mode === "folder"), label: "Cloud Sync Backend", meta: sy.mode === "folder" ? "Cloud Folder" : sy.configured_server_url ? "Custom Worker" : sy.backend_online ? "Local Online" : "Offline" },
+            { ok: Boolean(window.acmeDesktop?.updaterCheck), label: "In-App Auto-Updates", meta: window.acmeDesktop?.updaterCheck ? "GitHub Releases" : "Web/Manual" },
+          ];
+          return `<div class="health-checklist">
+            ${checks.map((c) => `<div class="health-check-row">
+              <span class="health-check-left"><span class="status-dot ${c.ok ? "active" : "expiring"}"></span><span>${esc(c.label)}</span></span>
+              <span class="health-check-meta">${esc(c.meta)}</span>
+            </div>`).join("")}
+          </div>`;
+        })()}
         <div style="padding-top:8px;border-top:1px solid var(--border-subtle);display:flex;gap:8px;flex-wrap:wrap">
+          ${
+            Number(v.legacy_v1_count || 0) > 0
+              ? `<button type="button" class="btn btn-primary btn-sm" data-action="migrate-vault-v2">${uiIcon("lock", 12)} Upgrade ${Number(v.legacy_v1_count)} Legacy Secrets to AES-256-GCM</button>`
+              : ""
+          }
+          <button type="button" class="btn btn-secondary btn-sm" data-action="copy-diagnostics">${uiIcon("copy", 12)} Copy Redacted Diagnostics</button>
           <button type="button" class="btn btn-danger btn-sm" data-action="clear-workspace-data">${uiIcon("trash", 12)} Clear All Workspace Data</button>
         </div>
       </div>
+
+      <!-- Software Updates (GitHub Releases Auto-Updater) -->
+      ${(() => {
+        const up = state.updater || { status: "idle", currentVersion: u.current_version || state.data?.app_version || "3.0.0" };
+        const st = up.status || "idle";
+        const curVer = up.currentVersion || u.current_version || state.data?.app_version || "3.0.0";
+        let statusLine = `You're on v${curVer}`;
+        let statusClass = "";
+        if (st === "checking") statusLine = "Checking GitHub Releases for updates…";
+        else if (st === "not-available") { statusLine = `Up to date (v${curVer})`; statusClass = "ok"; }
+        else if (st === "available") { statusLine = `Update available: v${up.latestVersion || "new"}`; statusClass = "ok"; }
+        else if (st === "downloading") { statusLine = `Downloading v${up.latestVersion || ""}… ${up.progress || 0}%`; }
+        else if (st === "downloaded") { statusLine = `Ready to install v${up.latestVersion || ""}!`; statusClass = "ok"; }
+        else if (st === "error") { statusLine = up.error || "Could not check for updates."; statusClass = "err"; }
+        return `<div class="resource-card" style="gap:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <div>
+              <div class="resource-card-name">Software Updates</div>
+              <div class="view-subtitle">Automatic updates via GitHub Releases (<code>TheRealSSW/Acme-AI-Studio</code>)</div>
+            </div>
+            <span class="key-type-badge">v${esc(curVer)}</span>
+          </div>
+          <div class="probe-status-pill ${statusClass}">${esc(statusLine)}</div>
+          ${
+            st === "downloading"
+              ? `<div class="update-progress-track"><div class="update-progress-fill" style="width:${Number(up.progress || 0)}%"></div></div>`
+              : ""
+          }
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-secondary btn-sm" data-action="updater-check" ${st === "checking" || st === "downloading" ? "disabled" : ""}>${uiIcon("refresh", 12)} ${st === "checking" ? "Checking…" : "Check for Updates"}</button>
+            ${
+              st === "available"
+                ? `<button type="button" class="btn btn-primary btn-sm" data-action="updater-download">${uiIcon("download", 12)} ${up.manualDownloadOnly ? `Download v${esc(up.latestVersion)}` : `Update to v${esc(up.latestVersion)}`}</button>`
+                : ""
+            }
+            ${
+              st === "downloaded"
+                ? `<button type="button" class="btn btn-primary btn-sm" data-action="updater-install">${uiIcon("bolt", 12)} Restart &amp; Install v${esc(up.latestVersion)}</button>`
+                : ""
+            }
+            <button type="button" class="btn btn-secondary btn-sm" data-action="open-releases-page" data-url="${esc(up.releaseUrl || "https://github.com/TheRealSSW/Acme-AI-Studio/releases/latest")}">GitHub Releases</button>
+          </div>
+        </div>`;
+      })()}
 
       <!-- Account & Cross-Device Cloud Sync -->
       ${(() => {
         const sy = state.data?.sync || { logged_in: false };
         const dot = sy.status === "synced" ? "active" : sy.status === "error" ? "expired" : "expiring";
+        const serverVal = state.settingsServerDraft !== undefined ? state.settingsServerDraft : (sy.configured_server_url || sy.default_server_url || "http://127.0.0.1:4899");
+        const probe = state.settingsServerProbe || null;
         return `<div class="resource-card" style="gap:12px">
           <div>
             <div class="resource-card-name">Account &amp; Cross-Device Cloud Sync</div>
-            <div class="view-subtitle">Zero-knowledge E2EE sync saves everything you do across Windows, macOS &amp; Linux</div>
+            <div class="view-subtitle">Zero-knowledge AES-256-GCM sync saves everything you do across Windows, macOS &amp; Linux</div>
           </div>
           ${
             sy.logged_in
@@ -364,6 +432,27 @@ export function renderSettingsView() {
                   <button type="button" class="btn btn-primary btn-sm" data-action="open-account-sync">${uiIcon("cloud", 13)} Sign In / Create Account</button>
                 </div>`
           }
+          <div style="padding-top:10px;border-top:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:7px">
+            <label class="form-label" style="margin:0">Cloudflare Workers / Custom Sync Server URL</label>
+            <input id="settings-sync-server-url" type="url" class="form-input" value="${esc(serverVal)}" placeholder="https://acme-ai-studio-sync.<subdomain>.workers.dev" />
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="btn btn-secondary btn-sm" data-action="settings-test-server">Test Connection</button>
+              <button type="button" class="btn btn-primary btn-sm" data-action="settings-save-server">Save as Default</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="settings-reset-server">Use Local</button>
+            </div>
+            ${
+              probe
+                ? `<div class="probe-status-pill ${probe.ok ? "ok" : "err"}">
+                    ${
+                      probe.ok
+                        ? `✓ ${esc(probe.service || "sync-server")}${probe.version ? ` v${esc(probe.version)}` : ""} · ${probe.latency_ms}ms · Zero-Knowledge`
+                        : `✗ ${esc(probe.error || "Connection failed")}`
+                    }
+                  </div>`
+                : ""
+            }
+            <div style="font-size:10.5px;color:var(--text-subtle)">Deploy your own free Worker from <code>cloud-sync/cloudflare-worker/README.md</code>, then paste its URL above.</div>
+          </div>
         </div>`;
       })()}
 

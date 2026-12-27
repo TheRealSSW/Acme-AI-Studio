@@ -984,8 +984,13 @@ export function openAccountSyncModal(onSynced) {
                         }
                       </div>`
                     : `<div class="form-field full">
-                        <label class="form-label">Acme Cloud Server URL</label>
-                        <input name="server_url" type="url" class="form-input" placeholder="${esc(defaultServer)}" value="${esc(effectiveServer)}" />
+                        <label class="form-label">Acme Cloud Server URL (Cloudflare Workers or Self-Hosted)</label>
+                        <input id="sync-server-url-input" name="server_url" type="url" class="form-input" placeholder="${esc(defaultServer)}" value="${esc(effectiveServer)}" />
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                          <button type="button" class="btn btn-secondary btn-sm" id="sync-test-server-btn">Test Connection</button>
+                          <button type="button" class="btn btn-secondary btn-sm" id="sync-save-server-btn">Save as Default</button>
+                        </div>
+                        <div id="sync-server-probe-result" style="display:none;margin-top:6px"></div>
                       </div>`
                 }
                 <div class="form-field full">
@@ -1066,6 +1071,39 @@ export function openAccountSyncModal(onSynced) {
             savedSyncFolder = res.path;
             const inp = document.getElementById("sync-folder-input");
             if (inp) inp.value = res.path;
+          }
+        });
+        document.getElementById("sync-test-server-btn")?.addEventListener("click", async () => {
+          const inp = document.getElementById("sync-server-url-input");
+          const out = document.getElementById("sync-server-probe-result");
+          const btn = document.getElementById("sync-test-server-btn");
+          if (!inp || !out) return;
+          if (btn) { btn.disabled = true; btn.textContent = "Testing…"; }
+          try {
+            const p = await api.syncTestServer(inp.value.trim());
+            out.className = `probe-status-pill ${p.ok ? "ok" : "err"}`;
+            out.textContent = p.ok
+              ? `✓ ${p.service || "sync-server"}${p.version ? ` v${p.version}` : ""} · ${p.latency_ms}ms · Zero-Knowledge`
+              : `✗ ${p.error || "Connection failed"}`;
+            out.style.display = "inline-flex";
+          } catch (err) {
+            out.className = "probe-status-pill err";
+            out.textContent = `✗ ${err.message}`;
+            out.style.display = "inline-flex";
+          } finally {
+            if (btn) { btn.disabled = false; btn.textContent = "Test Connection"; }
+          }
+        });
+        document.getElementById("sync-save-server-btn")?.addEventListener("click", async () => {
+          const inp = document.getElementById("sync-server-url-input");
+          if (!inp) return;
+          try {
+            const sy = await api.syncSetDefaultServer(inp.value.trim());
+            if (state.data) state.data.sync = sy;
+            savedServerUrl = sy.default_server_url;
+            toast("Default cloud backend saved", "success");
+          } catch (err) {
+            toast(err.message, "error");
           }
         });
         root.querySelectorAll("[data-pick-cloud]").forEach((btn) => {

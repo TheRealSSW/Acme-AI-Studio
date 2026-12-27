@@ -2,9 +2,9 @@
 
 **Your encrypted cross-platform desktop hub for API keys, PATs, passwords, 2FA, SSH keys, databases, projects, workflows, and AI — built for Windows, macOS, and Linux.**
 
-![Version](https://img.shields.io/badge/version-v2.4.0-4f7cff?style=flat-square)
+![Version](https://img.shields.io/badge/version-v3.0.0-4f7cff?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-385282?style=flat-square)
-![Encryption](https://img.shields.io/badge/security-Zero--Knowledge%20E2EE-10b981?style=flat-square)
+![Encryption](https://img.shields.io/badge/security-AES--256--GCM%20%7C%20E2EE-10b981?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)
 
 ---
@@ -13,8 +13,11 @@
 
 Developers juggle secrets across `.env` files, browser tabs, password managers, sticky notes, and terminal configs. **Acme AI Studio** brings everything into one fast, local-first, obsidian desktop app — **zero Python or Homebrew required** for end users, with optional zero-knowledge cross-device sync and a companion browser extension.
 
-## Key Features (`v2.4.0`)
+## Key Features (`v3.0.0`)
 
+- **Audited AES-256-GCM Cryptography** — All vault secrets and cloud sync envelopes use **NIST SP 800-38D AES-256-GCM** (OpenSSL EVP with verified pure-Python fallback, 128-bit auth tag, AAD binding) + **PBKDF2-SHA256 (600,000 iterations)**. Backward-compatible with `v1:` data with 1-click in-app upgrade.
+- **In-App Auto-Updater (GitHub Releases)** — Native `electron-updater` checks on launch and from Settings/Tray, displays a live download progress bar and **Restart & Install** pill, and falls back gracefully to direct GitHub Releases download on unsigned macOS/Linux builds.
+- **Deployable Cloudflare Workers Sync Backend** — Production-hardened Worker + D1 schema (`cloud-sync/cloudflare-worker/`) with rate limiting, security headers, observability traces, and an in-app URL configurator + live `/v1/health` latency tester right on the Sign In screen and Settings.
 - **Forced Login & Remember This Device** — Full-screen obsidian login gate enforced on both UI and REST API (`HTTP 401` while signed out). Requires re-authentication every launch unless you opt in to **Remember this device** (off by default, toggleable anytime).
 - **Unified Home Dashboard** — Quick-Start checklist, clickable KPIs, pinned **Quick-Copy** favorites (passwords, live 2FA, notes, API keys), **Attention Needed** alerts, Recent Activity, and a clean 7-tab topbar with a real **Workspace Switcher**.
 - **Password Manager, Live 2FA & Breach Check *(Free)*** — Unlimited encrypted logins, CSPRNG password/passphrase generator, reuse & strength scoring, live ticking **6-digit TOTP codes**, privacy-safe **Have I Been Pwned k-anonymity** breach checks, and Chrome/Bitwarden/1Password CSV import/export.
@@ -44,13 +47,13 @@ Developers juggle secrets across `.env` files, browser tabs, password managers, 
 Grab the latest installers from **[GitHub Releases](https://github.com/TheRealSSW/Acme-AI-Studio/releases/latest)**:
 
 ### Windows (`x64`)
-- **Installer**: `Acme AI Studio Setup 2.4.0.exe` (recommended)
-- **Portable**: `Acme AI Studio 2.4.0.exe` (no install needed)
+- **Installer**: `Acme AI Studio Setup 3.0.0.exe` (recommended — supports in-app auto-updates)
+- **Portable**: `Acme AI Studio 3.0.0.exe` (no install needed)
 - Bundles native `acme-backend.exe` — zero external dependencies.
 
 ### macOS (`arm64` Apple Silicon & `x64` Intel)
-- **Apple Silicon**: `Acme AI Studio-2.4.0-arm64-mac.zip`
-- **Intel Mac**: `Acme AI Studio-2.4.0-x64-mac.zip`
+- **Apple Silicon**: `Acme AI Studio-3.0.0-arm64-mac.zip`
+- **Intel Mac**: `Acme AI Studio-3.0.0-x64-mac.zip`
 - Unzip and drag **`Acme AI Studio.app`** into `/Applications`. Includes a self-contained CPython 3.11.18 runtime (no Homebrew or Python needed).
 - *First-launch note for unsigned builds*: If macOS Gatekeeper warns that the app is damaged or from an unidentified developer, run once in Terminal:
   ```bash
@@ -58,14 +61,14 @@ Grab the latest installers from **[GitHub Releases](https://github.com/TheRealSS
   ```
 
 ### Linux (`x64`)
-- **Setup bundle**: `Acme-AI-Studio-2.4.0-Linux-Setup.tar.gz`
+- **Setup bundle**: `Acme-AI-Studio-3.0.0-Linux-Setup.tar.gz`
   ```bash
-  tar -xzf Acme-AI-Studio-2.4.0-Linux-Setup.tar.gz
-  cd Acme-AI-Studio-2.4.0-Linux-Setup
+  tar -xzf Acme-AI-Studio-3.0.0-Linux-Setup.tar.gz
+  cd Acme-AI-Studio-3.0.0-Linux-Setup
   ./Install-Linux.sh
   ```
   *(Run `./Install-Linux.sh --uninstall` to remove cleanly.)*
-- **Portable tarball**: `acme-ai-studio-2.4.0.tar.gz`
+- **Portable tarball**: `acme-ai-studio-3.0.0.tar.gz`
 - Includes a self-contained CPython 3.11.18 runtime — no system Python needed.
 
 ### Companion Browser Extension (Chrome / Edge / Brave)
@@ -78,8 +81,8 @@ Grab the latest installers from **[GitHub Releases](https://github.com/TheRealSS
 
 ## Security & Privacy
 
-- **Local-First Encryption**: All secrets are stored in a local SQLite database with authenticated Encrypt-then-MAC encryption (`SHA-256` keystream + `HMAC-SHA256`, format `v1:<nonce>:<ciphertext>:<mac>`) keyed by `.vault.key`.
-- **Master Password Lock**: Optional PBKDF2-SHA256 (310,000 iterations) key wrapping, idle auto-lock, auto-masking reveals, auto-clearing clipboard, and OS Keychain quick-unlock.
+- **Local-First Encryption**: All secrets are stored in a local SQLite database with **NIST SP 800-38D AES-256-GCM** encryption (OpenSSL EVP with verified pure-Python fallback, format `v2:<nonce12>:<ciphertext>:<tag16>`, AAD domain binding `v2:`) keyed by `.vault.key`. Legacy `v1:` data decrypts seamlessly and can be upgraded in one click.
+- **Master Password Lock**: Optional **PBKDF2-SHA256 (600,000 iterations)** key wrapping, idle auto-lock, auto-masking reveals, auto-clearing clipboard, and OS Keychain quick-unlock.
 - **Zero-Knowledge Sync**: Plaintext secrets are encrypted on-device before leaving your computer.
 - **Privacy-Safe Breach Checks**: Have I Been Pwned uses k-anonymity — only the first **5 hex characters** of a SHA-1 hash are sent; passwords never leave your machine.
 - **Local-Only API**: The backend binds strictly to `127.0.0.1`, and `/api/ext/*` requires a rotatable 32-char `X-Acme-Ext-Token` header with strict extension origin CORS.
@@ -97,7 +100,7 @@ Your data directory:
 - **macOS**: `./Start-Cloud-Backend.command`
 - **Linux**: `./Start-Cloud-Backend.sh`
 
-Or deploy the included Cloudflare Worker + D1 relay under `cloud-sync/`.
+Or deploy the production-ready **Cloudflare Worker + D1** sync backend in 3 minutes — see [`cloud-sync/cloudflare-worker/README.md`](cloud-sync/cloudflare-worker/README.md).
 
 ---
 

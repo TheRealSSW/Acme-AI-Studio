@@ -8,8 +8,8 @@ Persistent chronological record of all major engineering actions, design decisio
 
 - **App Name**: Acme AI Studio (cross-platform API Key, Database, Project & Cloud Storage Workflow Manager)
 - **Target Platforms**: Windows, macOS, Linux (zero-dependency Python 3.9+ backend + optional Electron packager for `.exe` / `.dmg` / `.AppImage` / `.deb`)
-- **Current Version**: `v2.4.0`
-- **Security Model**: Local SQLite database (`data/devflow.db`) with authenticated Encrypt-then-MAC stream encryption (`SHA-256` keystream + `HMAC-SHA256`, format `v1:<nonce>:<ciphertext>:<mac>`) keyed by `data/.vault.key`. HTTP API bound strictly to `127.0.0.1`.
+- **Current Version**: `v3.0.0`
+- **Security Model**: Local SQLite database (`data/devflow.db`) with **NIST SP 800-38D AES-256-GCM** encryption (`backend/aes_gcm.py` via OpenSSL `EVP_aes_256_gcm` ctypes + verified pure-Python fallback, format `v2:<nonce12>:<ciphertext>:<tag16>`, AAD domain binding `v2:`) and **OWASP PBKDF2-SHA256 (600,000 iterations)** key wrapping. Full backward-compatibility for legacy `v1:` data + 1-click migration in Settings. HTTP API bound strictly to `127.0.0.1`.
 - **UI Philosophy**: Deeper matte charcoal-obsidian desktop interface (`#0d0f14` canvas) with refined steel-blue accents (`#385282`), no synthetic macOS traffic-lights bar, clean organized page headers, and full runtime customization.
 
 ---
@@ -40,6 +40,12 @@ Persistent chronological record of all major engineering actions, design decisio
 ---
 
 ## Chronological Action Log
+
+### `v3.0.0` — 2026-12-27 (Production-Ready AES-256-GCM, Auto-Updater & Cloudflare Workers Sync)
+- **AES-256-GCM Cryptography (`backend/aes_gcm.py`, `backend/crypto.py`, `backend/cloud_sync.py`, `backend/db.py`, `backend/server.py`)**: Added NIST SP 800-38D AES-256-GCM (OpenSSL EVP via ctypes + self-tested pure-Python fallback), upgraded `VaultCrypto.VERSION = "v2"`, bumped PBKDF2 to 600,000 iterations, maintained full read compatibility for `v1:` tokens, added `migrate_vault_to_v2()` + `POST /api/vault/migrate-v2`, and upgraded cloud sync envelopes to `v2:`.
+- **Production Cloudflare Workers Sync Backend + In-App Configurator (`cloud-sync/cloudflare-worker/`, `backend/cloud_sync.py`, `backend/server.py`, `frontend/js/`)**: Added `PUT /v1/billing/plan`, `POST /v1/auth/change-password`, D1 auth rate limiting, security headers, observability traces, versioned `/v1/health`, `package.json`, and 3-step `README.md`. Added `POST /api/sync/test-server` + `PUT /api/sync/default-server` (accessible before and after login) with Test Connection / Save as Default UI on the Login Gate, Settings, and Account Sync modal.
+- **Real In-App Auto-Updater (`electron/package.json`, `electron/main.js`, `electron/preload.js`, `frontend/js/views/secondary.js`, `app.js`)**: Installed `electron-updater` targeting GitHub Releases (`TheRealSSW/Acme-AI-Studio`), added live download progress bar, Topbar update pill, tray `Check for Updates…`, silent 10s packaged startup check, and clean GitHub Releases fallback on unsigned macOS/Linux builds.
+- **Security Health Checklist & Diagnostics (`frontend/js/views/secondary.js`, `app.js`, `styles/components.css`)**: Added 5-point readiness checklist, 1-click Migrate Legacy Secrets button, and redacted diagnostics JSON copy.
 
 ### `v2.4.0` — 2026-12-27 (Forced Login Gate & Remember This Device)
 - **Backend Auth Gate (`backend/cloud_sync.py`, `backend/server.py`)**: Enforced `HTTP 401` (`auth_required: true`) across all workspace & extension endpoints while signed out; `GET /api/bootstrap` returns minimal theme/sync metadata only. Session persistence in `.sync_session` is strictly gated on `remember_device: true` (off by default); legacy non-remembered sessions are cleared into non-sensitive `.sync_hint` (`last_email`, `last_mode`) on startup.

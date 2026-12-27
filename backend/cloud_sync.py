@@ -178,6 +178,61 @@ def _http_json(
         return int(exc.code), parsed
 
 
+def probe_sync_server(server_url: str = DEFAULT_SYNC_SERVER_URL, timeout: float = 5.0) -> Dict[str, Any]:
+    """Probe an Acme Sync Server's /v1/health endpoint and measure latency."""
+    raw = (server_url or "").strip().rstrip("/")
+    if not raw:
+        raw = DEFAULT_SYNC_SERVER_URL
+    if not raw.startswith(("http://", "https://")):
+        return {
+            "ok": False,
+            "url": raw,
+            "service": "",
+            "version": "",
+            "zero_knowledge": False,
+            "storage": "",
+            "latency_ms": 0,
+            "error": "URL must start with https:// or http://",
+        }
+    t0 = time.perf_counter()
+    try:
+        code, res = _http_json(f"{raw}/v1/health", method="GET", timeout=timeout)
+        latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+        if code == 200 and isinstance(res, dict) and res.get("ok"):
+            return {
+                "ok": True,
+                "url": raw,
+                "service": str(res.get("service") or "acme-sync-server"),
+                "version": str(res.get("version") or ""),
+                "zero_knowledge": bool(res.get("zero_knowledge", True)),
+                "storage": str(res.get("storage") or "server"),
+                "latency_ms": latency_ms,
+                "error": "",
+            }
+        return {
+            "ok": False,
+            "url": raw,
+            "service": str(res.get("service") or "") if isinstance(res, dict) else "",
+            "version": str(res.get("version") or "") if isinstance(res, dict) else "",
+            "zero_knowledge": False,
+            "storage": "",
+            "latency_ms": latency_ms,
+            "error": (res.get("error") if isinstance(res, dict) else "") or f"Unexpected response (HTTP {code})",
+        }
+    except Exception as exc:
+        latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+        return {
+            "ok": False,
+            "url": raw,
+            "service": "",
+            "version": "",
+            "zero_knowledge": False,
+            "storage": "",
+            "latency_ms": latency_ms,
+            "error": f"Could not reach {raw}: {exc}",
+        }
+
+
 def check_backend_health(server_url: str = DEFAULT_SYNC_SERVER_URL, timeout: float = 0.8) -> bool:
     """Return True if an Acme Cloud Sync backend responds healthy at /v1/health."""
     url = (server_url or DEFAULT_SYNC_SERVER_URL).strip().rstrip("/")
@@ -247,11 +302,14 @@ class CloudSyncManager:
         self._pull_seq: int = 0
         self._debounce_timer: Optional[threading.Timer] = None
         self._stop_event = threading.Event()
+        self._load_hint_from_disk()
         try:
-            ensure_local_sync_backend(Path(store.data_dir), DEFAULT_SYNC_SERVER_URL)
+            eff = self.get_effective_default_server_url()
+            parsed = urlparse(eff)
+            if (parsed.hostname or "").lower() in ("127.0.0.1", "localhost"):
+                ensure_local_sync_backend(Path(store.data_dir), eff)
         except Exception:
             pass
-        self._load_hint_from_disk()
         self._load_session_from_disk()
         self._poll_thread = threading.Thread(target=self._poll_loop, daemon=True, name="acme-cloud-sync")
         self._poll_thread.start()
@@ -275,23 +333,49 @@ class CloudSyncManager:
                     "last_mode": str(data.get("last_mode") or "server"),
                     "last_server_url": str(data.get("last_server_url") or ""),
                     "last_sync_folder": str(data.get("last_sync_folder") or ""),
+                    "configured_server_url": str(data.get("configured_server_url") or "").strip().rstrip("/"),
                 }
         except Exception:
             self._hint = {}
 
-    def _save_hint_to_disk(self, session_obj: Optional[Dict[str, Any]]) -> None:
-        if not session_obj:
-            return
-        self._hint = {
-            "last_email": str(session_obj.get("email") or ""),
-            "last_mode": str(session_obj.get("mode") or "server"),
-            "last_server_url": str(session_obj.get("server_url") or ""),
-            "last_sync_folder": str(session_obj.get("sync_folder") or ""),
-        }
+    def _save_hint_to_disk(self, session_obj: Optional[Dict[str, Any]] = None) -> None:
+        if session_obj is not None:
+            self._hint["last_email"] = str(session_obj.get("email") or "")
+            self._hint["last_mode"] = str(session_obj.get("mode") or "server")
+            self._hint["last_server_url"] = str(session_obj.get("server_url") or "")
+            self._hint["last_sync_folder"] = str(session_obj.get("sync_folder") or "")
         try:
             _atomic_write_bytes(self.hint_path, json.dumps(self._hint, indent=2).encode("utf-8"))
         except Exception:
             pass
+
+    def get_effective_default_server_url(self) -> str:
+        env_url = os.environ.get("ACME_SYNC_SERVER_URL", "").strip().rstrip("/")
+        if env_url:
+            return env_url
+        cfg = (self._hint.get("configured_server_url") or "").strip().rstrip("/")
+        if cfg:
+            return cfg
+        return DEFAULT_SYNC_SERVER_URL
+
+    def set_default_server_url(self, server_url: str) -> Dict[str, Any]:
+        clean = (server_url or "").strip().rstrip("/")
+        if clean and not clean.startswith(("http://", "https://")):
+            raise ValueError("Sync Server URL must start with https:// or http://")
+        with self._lock:
+            self._hint["configured_server_url"] = clean
+            if clean:
+                self._hint["last_server_url"] = clean
+            self._save_hint_to_disk(None)
+        try:
+            self.store.update_settings({"default_sync_server_url": clean})
+        except Exception:
+            pass
+        eff = self.get_effective_default_server_url()
+        parsed = urlparse(eff)
+        if (parsed.hostname or "").lower() in ("127.0.0.1", "localhost"):
+            ensure_local_sync_backend(Path(self.store.data_dir), eff)
+        return self.get_status()
 
     def _load_session_from_disk(self) -> None:
         if not self.session_path.exists():
@@ -363,9 +447,10 @@ class CloudSyncManager:
             raise VaultLockedError("Unlock your local vault to sync.")
         enc_key, mac_key = self._sync_keys
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        ciphertext = _encrypt_bytes_with_subkeys(raw, enc_key, mac_key, version="v1")
+        ciphertext = _encrypt_bytes_with_subkeys(raw, enc_key, mac_key, version="v2")
         return {
             "format": SYNC_FORMAT,
+            "cipher": "AES-256-GCM",
             "app_version": APP_VERSION,
             "encrypted_at": _utc_now_iso(),
             "ciphertext": ciphertext,
@@ -381,7 +466,7 @@ class CloudSyncManager:
             str(envelope.get("ciphertext") or ""),
             enc_key,
             mac_key,
-            version="v1",
+            version=None,
             err_msg="Could not decrypt cloud vault (wrong account password or corrupted snapshot).",
         )
         parsed = json.loads(raw.decode("utf-8"))
@@ -507,14 +592,19 @@ class CloudSyncManager:
     # Public status & settings
     # ------------------------------------------------------------------
     def get_status(self) -> Dict[str, Any]:
-        backend_online = check_backend_health(DEFAULT_SYNC_SERVER_URL, timeout=0.4)
+        eff_default = self.get_effective_default_server_url()
+        cfg_server = (self._hint.get("configured_server_url") or "").strip().rstrip("/")
+        with self._lock:
+            active_url = (self._session.get("server_url") if self._session else "") or eff_default
+        backend_online = check_backend_health(active_url, timeout=0.6)
         with self._lock:
             s = self._session
             if not s:
                 return {
                     "logged_in": False,
                     "status": "signed_out",
-                    "default_server_url": DEFAULT_SYNC_SERVER_URL,
+                    "default_server_url": eff_default,
+                    "configured_server_url": cfg_server,
                     "backend_online": backend_online,
                     "pull_seq": self._pull_seq,
                     "detected_folders": detect_cloud_folders(),
@@ -536,7 +626,8 @@ class CloudSyncManager:
                 "status": st,
                 "mode": s.get("mode", "server"),
                 "server_url": s.get("server_url", ""),
-                "default_server_url": DEFAULT_SYNC_SERVER_URL,
+                "default_server_url": eff_default,
+                "configured_server_url": cfg_server,
                 "backend_online": backend_online,
                 "sync_folder": s.get("sync_folder", ""),
                 "email": s.get("email", ""),
@@ -661,7 +752,7 @@ class CloudSyncManager:
                 "remember_device": bool(remember_device),
             }
         else:
-            srv = (server_url or "").strip().rstrip("/") or DEFAULT_SYNC_SERVER_URL
+            srv = (server_url or "").strip().rstrip("/") or self.get_effective_default_server_url()
             if not srv.startswith(("http://", "https://")):
                 raise ValueError("Enter a valid Sync Server URL starting with http:// or https://")
             ensure_local_sync_backend(Path(self.store.data_dir), srv)
@@ -766,7 +857,7 @@ class CloudSyncManager:
                 "remember_device": bool(remember_device),
             }
         else:
-            srv = (server_url or "").strip().rstrip("/") or DEFAULT_SYNC_SERVER_URL
+            srv = (server_url or "").strip().rstrip("/") or self.get_effective_default_server_url()
             if not srv.startswith(("http://", "https://")):
                 raise ValueError("Enter a valid Sync Server URL starting with http:// or https://")
             ensure_local_sync_backend(Path(self.store.data_dir), srv)
