@@ -18,7 +18,7 @@ from backend import ai_engine, billing, db_studio, passwords as password_tools, 
 from backend.cloud_sync import CloudSyncManager, probe_sync_server
 from backend.crypto import VaultError, VaultLockedError
 from backend.db import DevFlowStore
-from backend.entitlements import PLAN_BY_ID, PlanRestrictionError, get_entitlements, normalize_tier
+from backend.entitlements import PLAN_BY_ID, SUBSCRIPTIONS_ENABLED, PlanRestrictionError, get_entitlements, normalize_tier
 from backend.updates import APP_VERSION, get_update_info
 
 
@@ -875,8 +875,8 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
                         self._send_json(store.run_workflow(parts[1]))
                         return
 
-                # ---- Billing, Subscriptions & Stripe Checkout ----
-                if parts and parts[0] == "billing":
+                # ---- Billing, Subscriptions & Stripe Checkout (hidden while in beta) ----
+                if SUBSCRIPTIONS_ENABLED and parts and parts[0] == "billing":
                     if method == "GET" and parts == ["billing", "state"]:
                         self._send_json(store.get_billing_state())
                         return
@@ -980,7 +980,7 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
                     if method == "GET" and len(parts) == 1:
                         self._send_json(get_entitlements(store.get_plan_tier(), store.is_tier_enforcement_enabled()))
                         return
-                    if method == "PUT" and parts == ["entitlements", "plan"]:
+                    if SUBSCRIPTIONS_ENABLED and method == "PUT" and parts == ["entitlements", "plan"]:
                         body = self._read_json()
                         updates: Dict[str, Any] = {}
                         if "plan_tier" in body:

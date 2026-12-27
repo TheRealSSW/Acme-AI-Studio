@@ -265,16 +265,16 @@ export function renderProjectsView() {
                           <span class="file-row-size">${f.is_dir ? "Folder" : formatBytes(f.size)}</span>
                           ${
                             !f.is_dir
-                              ? `<button class="btn-icon" data-action="open-storage-file" data-path="${esc(rp)}" title="Edit file (PRO+)">${uiIcon("pencil", 12)}</button>`
+                              ? `<button class="btn-icon" data-action="open-storage-file" data-path="${esc(rp)}" title="Edit file">${uiIcon("pencil", 12)}</button>`
                               : ""
                           }
-                          <button class="btn-icon" data-action="rename-storage-item" data-path="${esc(rp)}" title="Rename / move (PRO+)">${uiIcon("refresh", 12)}</button>
-                          <button class="btn-icon" data-action="delete-storage-item" data-path="${esc(rp)}" data-is-dir="${f.is_dir ? "1" : "0"}" title="Delete (PRO+)">${uiIcon("trash", 12)}</button>
+                          <button class="btn-icon" data-action="rename-storage-item" data-path="${esc(rp)}" title="Rename / move">${uiIcon("refresh", 12)}</button>
+                          <button class="btn-icon" data-action="delete-storage-item" data-path="${esc(rp)}" data-is-dir="${f.is_dir ? "1" : "0"}" title="Delete">${uiIcon("trash", 12)}</button>
                         </div>
                       </div>`;
                     })
                     .join("")
-                : `<div class="file-row" style="color:var(--text-muted)">Empty — use <strong>New File</strong>, <strong>New Folder</strong>, or <strong>Upload</strong> (PRO+) to add items.</div>`
+                : `<div class="file-row" style="color:var(--text-muted)">Empty — use <strong>New File</strong>, <strong>New Folder</strong>, or <strong>Upload</strong> to add items.</div>`
             }
           </div>
         </div>
@@ -288,7 +288,7 @@ export function renderProjectsView() {
     <div class="view-header">
       <div>
         <div class="view-title">Projects &amp; Cloud Storage</div>
-        <div class="view-subtitle">Browse and edit local directories &amp; cloud buckets (S3/R2 SigV4, Supabase, or E2EE synced workspace) — in-app IDE editor unlocked on <strong>PRO &amp; MAX</strong></div>
+        <div class="view-subtitle">Browse and edit local directories &amp; cloud buckets (S3/R2 SigV4, Supabase, or E2EE synced workspace) with the built-in IDE editor</div>
       </div>
       <div style="display:flex;gap:8px">
         <button class="btn btn-secondary" data-action="open-add-cloud">${uiIcon("cloud", 14)} Mount Cloud Storage</button>

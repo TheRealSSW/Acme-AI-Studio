@@ -271,7 +271,7 @@ function renderChatSubView() {
           <div class="ai-composer-tools">
             <button class="btn btn-secondary btn-sm" data-action="open-attach-context" data-mode="file">${uiIcon("paperclip", 11)} Attach File</button>
             <button class="btn btn-secondary btn-sm" data-action="open-attach-context" data-mode="db">${uiIcon("database", 11)} Attach DB Schema</button>
-            <button class="btn btn-secondary btn-sm" data-action="ai-enhance-draft" title="PRO Early Access: sharpen your prompt">${uiIcon("sparkles", 11)} Enhance</button>
+            <button class="btn btn-secondary btn-sm" data-action="ai-enhance-draft" title="Sharpen your prompt">${uiIcon("sparkles", 11)} Enhance</button>
             ${state.pendingAttachments
               .map(
                 (a, idx) => `<span class="ai-attach-chip">
@@ -1151,7 +1151,7 @@ export function renderAiHubView() {
       </div>
       <div class="toolbar-actions">
         <button class="btn btn-secondary" data-action="sync-vault-keys-to-ai" title="Auto-link API keys from your vault">${uiIcon("key", 12)} Sync Keys</button>
-        <button class="btn btn-secondary" data-action="open-popout-mini-ai" title="Detach floating Mini AI window (${hasFeature("floating_windows") ? "PRO" : "Locked: PRO"})">${uiIcon("external", 12)} Pop-Out</button>
+        <button class="btn btn-secondary" data-action="open-popout-mini-ai" title="Detach floating Mini AI window">${uiIcon("external", 12)} Pop-Out</button>
         <button class="btn btn-primary" data-action="${ctaAction}">${uiIcon(ctaIcon, 13)} <span>${ctaLabel}</span></button>
       </div>
     </div>

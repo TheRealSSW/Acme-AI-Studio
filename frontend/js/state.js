@@ -138,6 +138,7 @@ export const state = {
 export function hasFeature(feature) {
   const ent = state.data?.entitlements;
   if (!ent) return true;
+  if (ent.subscriptions_enabled === false || ent.enforce_tiers === false) return true;
   return Boolean(ent.features?.[feature]);
 }
 

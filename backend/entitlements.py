@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 
+SUBSCRIPTIONS_ENABLED: bool = False
+
 TIER_ORDER: Dict[str, int] = {
     "Free": 0,
     "PLUS": 1,
@@ -296,11 +298,27 @@ def get_plan_price(tier: str, cycle: str = "monthly") -> float:
 
 
 def has_feature(tier: str, feature: str) -> bool:
+    if not SUBSCRIPTIONS_ENABLED:
+        return True
     req = FEATURE_MIN_TIER.get(feature, "Free")
     return TIER_ORDER.get(normalize_tier(tier), 0) >= TIER_ORDER.get(req, 0)
 
 
 def get_entitlements(tier: str, enforce_tiers: bool = True) -> Dict[str, Any]:
+    if not SUBSCRIPTIONS_ENABLED:
+        return {
+            "plan_tier": "MAX",
+            "tier_level": TIER_ORDER["MAX"],
+            "subscriptions_enabled": False,
+            "enforce_tiers": False,
+            "tiers": ["Free"],
+            "features": {feat: True for feat in FEATURE_MIN_TIER},
+            "feature_requirements": {},
+            "feature_labels": dict(FEATURE_LABELS),
+            "catalog": [],
+            "comparison_rows": [],
+            "limits": {},
+        }
     norm = normalize_tier(tier)
     level = TIER_ORDER[norm]
     features = {
@@ -310,6 +328,7 @@ def get_entitlements(tier: str, enforce_tiers: bool = True) -> Dict[str, Any]:
     return {
         "plan_tier": norm,
         "tier_level": level,
+        "subscriptions_enabled": True,
         "enforce_tiers": bool(enforce_tiers),
         "tiers": ["Free", "PLUS", "PRO", "MAX"],
         "features": features,

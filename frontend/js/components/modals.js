@@ -787,7 +787,6 @@ export function openAccountSyncModal(onSynced) {
               <div>
                 <div style="display:flex;align-items:center;gap:8px">
                   <span style="font-size:15px;font-weight:600;color:#eef2fa">${esc(sync.display_name || sync.email)}</span>
-                  <span class="key-type-badge">${esc(sync.plan_tier || "Free")}</span>
                 </div>
                 <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${esc(sync.email)} · ${sync.mode === "server" ? esc(sync.server_url) : `Folder: ${esc(sync.sync_folder)}`}</div>
               </div>

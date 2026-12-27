@@ -28,11 +28,8 @@ export function renderHomeView() {
   const checklistDone = [hasAnyItem, hasMasterPw, hasSync].filter(Boolean).length;
   const showChecklist = settings.onboarding_dismissed !== "true" && checklistDone < 3;
 
-  const tier = data.entitlements?.plan_tier || settings.plan_tier || "Free";
-  const maxKeys = data.entitlements?.limits?.max_keys || 15;
-  const maxProj = data.entitlements?.limits?.max_local_projects || 2;
-  const keyUsageHint = tier === "Free" ? `${keys.length}/${maxKeys} Free` : `${keys.length} active`;
-  const projUsageHint = tier === "Free" ? `${kpis.projects_local || 0}/${maxProj} Free` : `${(kpis.projects_local || 0) + (kpis.projects_cloud || 0)} total`;
+  const keyUsageHint = `${keys.length} active`;
+  const projUsageHint = `${(kpis.projects_local || 0) + (kpis.projects_cloud || 0)} total`;
 
   return `
     <div class="section-page-header">
@@ -77,7 +74,7 @@ export function renderHomeView() {
 
     <div class="home-kpi-grid">
       <button class="kpi-card home-kpi-btn" data-action="nav-tab" data-tab="passwords">
-        <div class="kpi-title">Passwords &amp; 2FA <span class="pw-free-pill">FREE</span></div>
+        <div class="kpi-title">Passwords &amp; 2FA</div>
         <div class="kpi-value">${kpis.passwords_total || 0}</div>
         <div class="kpi-label">${kpis.passwords_totp || 0} with live 2FA · ${kpis.passwords_strong || 0} strong</div>
       </button>
@@ -87,7 +84,7 @@ export function renderHomeView() {
         <div class="kpi-label">${esc(keyUsageHint)}${alerts.total_alerts ? ` · ${alerts.total_alerts} alert(s)` : ""}</div>
       </button>
       <button class="kpi-card home-kpi-btn" data-action="nav-tab" data-tab="notes">
-        <div class="kpi-title">Notes &amp; SSH Keys <span class="pw-free-pill">FREE</span></div>
+        <div class="kpi-title">Notes &amp; SSH Keys</div>
         <div class="kpi-value">${kpis.notes_total || 0}</div>
         <div class="kpi-label">${notes.filter((n) => n.note_type === "ssh_key").length} SSH · ${notes.filter((n) => n.note_type === "recovery_codes").length} recovery</div>
       </button>

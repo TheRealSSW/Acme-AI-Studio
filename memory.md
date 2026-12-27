@@ -8,7 +8,7 @@ Persistent chronological record of all major engineering actions, design decisio
 
 - **App Name**: Acme AI Studio (cross-platform API Key, Database, Project & Cloud Storage Workflow Manager)
 - **Target Platforms**: Windows, macOS, Linux (zero-dependency Python 3.9+ backend + optional Electron packager for `.exe` / `.dmg` / `.AppImage` / `.deb`)
-- **Current Version**: `v3.0.0`
+- **Current Version**: `v3.0.1`
 - **Security Model**: Local SQLite database (`data/devflow.db`) with **NIST SP 800-38D AES-256-GCM** encryption (`backend/aes_gcm.py` via OpenSSL `EVP_aes_256_gcm` ctypes + verified pure-Python fallback, format `v2:<nonce12>:<ciphertext>:<tag16>`, AAD domain binding `v2:`) and **OWASP PBKDF2-SHA256 (600,000 iterations)** key wrapping. Full backward-compatibility for legacy `v1:` data + 1-click migration in Settings. HTTP API bound strictly to `127.0.0.1`.
 - **UI Philosophy**: Deeper matte charcoal-obsidian desktop interface (`#0d0f14` canvas) with refined steel-blue accents (`#385282`), no synthetic macOS traffic-lights bar, clean organized page headers, and full runtime customization.
 
@@ -40,6 +40,11 @@ Persistent chronological record of all major engineering actions, design decisio
 ---
 
 ## Chronological Action Log
+
+### `v3.0.1` — 2026-12-27 (All Features Unlocked & Free — Subscriptions Hidden During Beta)
+- **Feature Flag (`backend/entitlements.py`, `backend/db.py`, `backend/server.py`)**: Added `SUBSCRIPTIONS_ENABLED = False`, unlocking all features and removing all quotas/locks globally. Gated `/api/billing/*` and `PUT /api/entitlements/plan` to return HTTP `404` while hidden; omitted billing payload from `GET /api/bootstrap`.
+- **Clean Subscription-Free UI (`frontend/js/app.js`, `state.js`, `views/secondary.js`, `home.js`, `notes.js`, `passwords.js`, `projects.js`, `aiHub.js`, `components/modals.js`)**: Removed topbar Upgrade pill, sidebar Plans & Billing item, Settings Plan Tier Preview sandbox switcher, account `plan_tier` badges, `FREE`/`PRO`/`PLUS` pills, and checkout action handlers.
+- **Documentation (`README.md`, `backend/updates.py`, `electron/package.json`)**: Removed `Plans Overview` table and tier labels from `README.md`; bumped release to `v3.0.1`.
 
 ### `v3.0.0` — 2026-12-27 (Production-Ready AES-256-GCM, Auto-Updater & Cloudflare Workers Sync)
 - **AES-256-GCM Cryptography (`backend/aes_gcm.py`, `backend/crypto.py`, `backend/cloud_sync.py`, `backend/db.py`, `backend/server.py`)**: Added NIST SP 800-38D AES-256-GCM (OpenSSL EVP via ctypes + self-tested pure-Python fallback), upgraded `VaultCrypto.VERSION = "v2"`, bumped PBKDF2 to 600,000 iterations, maintained full read compatibility for `v1:` tokens, added `migrate_vault_to_v2()` + `POST /api/vault/migrate-v2`, and upgraded cloud sync envelopes to `v2:`.

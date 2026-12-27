@@ -162,7 +162,6 @@ export function renderPasswordsView() {
       <div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <div class="section-page-title">Password Manager</div>
-          <span class="pw-free-pill">FREE</span>
         </div>
         <div class="section-page-subtitle">Encrypted logins, password generator, reuse detection, 2FA TOTP authenticator &amp; CSV import/export</div>
       </div>

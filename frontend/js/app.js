@@ -214,6 +214,7 @@ function canCreateLocalProject() {
 }
 
 function ensureFeatureOrUpgrade(feature) {
+  if (state.data?.entitlements?.subscriptions_enabled === false) return true;
   if (hasFeature(feature)) return true;
   const ent = state.data?.entitlements || {};
   const reqTier = ent.feature_requirements?.[feature] || "PRO";
@@ -226,6 +227,7 @@ function ensureFeatureOrUpgrade(feature) {
 }
 
 document.addEventListener("acme:plan-required", (e) => {
+  if (state.data?.entitlements?.subscriptions_enabled === false) return;
   const detail = e.detail || {};
   const reqTier = detail.required_tier || "PRO";
   toast(detail.error || `This feature requires the ${reqTier} plan.`, "warning");
@@ -684,8 +686,8 @@ function renderSidebar() {
         ${
           state.openMenu === "add-resource"
             ? `<div class="popover-menu left" style="left:12px;right:12px;top:40px">
-                <button class="popover-item" data-action="open-add-password">${uiIcon("lock", 13)} Add Password (Free)</button>
-                <button class="popover-item" data-action="open-add-note">${uiIcon("fileCode", 13)} Add Secure Note / SSH (Free)</button>
+                <button class="popover-item" data-action="open-add-password">${uiIcon("lock", 13)} Add Password</button>
+                <button class="popover-item" data-action="open-add-note">${uiIcon("fileCode", 13)} Add Secure Note / SSH</button>
                 <button class="popover-item" data-action="open-add-key">${uiIcon("key", 13)} Add API Key</button>
                 <button class="popover-item" data-action="open-add-db">${uiIcon("database", 13)} Connect Database</button>
                 <button class="popover-item" data-action="open-add-project">${uiIcon("folder", 13)} Link Local Folder</button>
@@ -829,7 +831,6 @@ function renderSidebar() {
             ["playground", "terminal", "API Playground"],
             ["workflows", "workflow", "Workflows"],
             ["teams", "users", "Teams & History"],
-            ["plans", "sparkles", "Plans & Billing"],
           ]
             .map(
               ([tid, icon, lbl]) => `<button class="nav-item ${state.activeTab === tid ? "active" : ""}" data-action="nav-tab" data-tab="${tid}">
@@ -908,10 +909,6 @@ function renderTopbar() {
               : ""
           }
         </div>
-
-        <button class="topbar-plan-pill tier-${esc((state.data?.entitlements?.plan_tier || "Free").toLowerCase())}" data-action="switch-tab" data-tab="plans" title="Compare Plans, Billing & Early Access">
-          ${esc(state.data?.entitlements?.plan_tier === "Free" ? "Upgrade" : state.data?.entitlements?.plan_tier || "Upgrade")}
-        </button>
 
         ${
           state.updater?.status === "downloaded"
@@ -1113,7 +1110,7 @@ function renderMainContent() {
     case "teams":
       return renderTeamsView();
     case "plans":
-      return renderPlansView();
+      return state.data?.entitlements?.subscriptions_enabled === false ? renderHomeView() : renderPlansView();
     case "workflows":
       return renderWorkflowsView();
     case "settings":
@@ -1421,7 +1418,8 @@ document.addEventListener("click", async (e) => {
 
       case "nav-tab":
       case "switch-tab": {
-        const tab = actionEl.dataset.tab || "home";
+        const requestedTab = actionEl.dataset.tab || "home";
+        const tab = requestedTab === "plans" && state.data?.entitlements?.subscriptions_enabled === false ? "home" : requestedTab;
         state.activeTab = tab;
         state.openMenu = null;
         if (tab === "databases") {
@@ -2116,15 +2114,6 @@ document.addEventListener("click", async (e) => {
         toast(`Synced ${res.keys_written} keys & ${res.dbs_written} DBs to .env${res.backup_created ? " (backup saved)" : ""}`);
         return;
       }
-      case "set-plan-tier": {
-        const tier = actionEl.dataset.tier;
-        const ent = await api.setPlanTier({ plan_tier: tier });
-        state.data.entitlements = ent;
-        state.data.settings.plan_tier = ent.plan_tier;
-        toast(`Switched plan tier to ${ent.plan_tier}`);
-        render();
-        return;
-      }
       case "open-spotlight-popout":
         if (window.acmeDesktop?.openPopout) await window.acmeDesktop.openPopout({ kind: "spotlight" });
         else toast("Spotlight popup requires the Electron desktop app", "warning");
@@ -2368,41 +2357,19 @@ document.addEventListener("click", async (e) => {
         state.billingCycle = actionEl.dataset.cycle === "monthly" ? "monthly" : "yearly";
         render();
         return;
+      case "set-plan-tier":
       case "open-checkout-modal":
-        openCheckoutModal(actionEl.dataset.tier || "PRO", state.billingCycle || "yearly", refresh);
-        return;
       case "open-stripe-config":
-        openStripeConfigModal(refresh);
-        return;
-      case "open-billing-portal": {
-        const res = await api.billingPortal();
-        if (res.mode === "stripe" && res.url) {
-          if (window.acmeDesktop?.openExternal) await window.acmeDesktop.openExternal({ url: res.url });
-          else window.open(res.url, "_blank");
-        } else {
-          toast("Billing portal is available when connected to Stripe", "warning");
-        }
-        return;
-      }
-      case "cancel-subscription": {
-        const ok = await openConfirmModal({ title: "Cancel paid subscription?", message: "Your plan stays active until the end of the current billing period.", confirmLabel: "Cancel Plan", danger: true });
-        if (!ok) return;
-        await api.billingCancel(false);
-        toast("Subscription set to cancel at period end", "warning");
-        await refresh(true);
-        return;
-      }
+      case "open-billing-portal":
+      case "cancel-subscription":
       case "reactivate-subscription":
-        await api.billingReactivate();
-        toast("Subscription reactivated!");
-        await refresh(true);
         return;
       case "ea-enhance-prompt": {
         const txt = document.getElementById("ea-prompt-input")?.value || "";
         if (!txt.trim()) return toast("Enter a prompt first", "warning");
         const res = await api.enhancePrompt(txt);
         state.eaEnhancedPrompt = res.enhanced || "";
-        toast("Prompt enhanced (PRO Early Access)");
+        toast("Prompt enhanced");
         render();
         return;
       }
@@ -2412,7 +2379,7 @@ document.addEventListener("click", async (e) => {
         if (!txt) return toast("Type a prompt first to enhance it", "warning");
         const res = await api.enhancePrompt(txt);
         state.draftPrompt = res.enhanced || txt;
-        toast("Sharpened prompt via PRO Early Access!");
+        toast("Prompt enhanced");
         render();
         return;
       }

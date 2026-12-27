@@ -284,22 +284,6 @@ export function renderSettingsView() {
             <span>Auto-show "What's New" popup after updates</span>
             <input type="checkbox" class="toggle-switch" data-setting-toggle="show_update_popups" ${s.show_update_popups !== "false" ? "checked" : ""} />
           </label>
-          <details class="dev-sandbox-details">
-            <summary>Developer &amp; Sandbox Tools</summary>
-            <div class="vault-pw-box" style="margin-top:8px">
-              <div style="font-size:12px;font-weight:600;color:#eef2fa;margin-bottom:6px">Plan Tier Preview (Local Sandbox)</div>
-              <div class="segmented-group" style="margin-bottom:8px">
-                ${["Free", "PLUS", "PRO", "MAX"]
-                  .map(
-                    (t) => `<button type="button" class="seg-btn ${(state.data?.entitlements?.plan_tier || s.plan_tier || "Free") === t ? "active" : ""}" data-action="set-plan-tier" data-tier="${t}">${t}</button>`
-                  )
-                  .join("")}
-              </div>
-              <div style="font-size:10.5px;color:var(--text-muted)">
-                Free: Unlimited Passwords/2FA/Notes/SSH, 15 Keys &amp; 2 Local Projects · <strong>PLUS+</strong>: Unlimited Storage &amp; Agents · <strong>PRO+</strong>: Unlimited Keys, Playground &amp; Scanner · <strong>MAX</strong>: Rollback &amp; Teams
-              </div>
-            </div>
-          </details>
           ${
             window.acmeDesktop?.saveQuickUnlock
               ? `<label class="toggle-row">
@@ -418,7 +402,6 @@ export function renderSettingsView() {
             sy.logged_in
               ? `<div class="project-link-grid">
                   <div class="project-link-row"><span class="project-link-key">Account</span><span class="project-link-val">${esc(sy.email)}</span></div>
-                  <div class="project-link-row"><span class="project-link-key">Plan</span><span class="project-link-val"><span class="key-type-badge">${esc(sy.plan_tier || "Free")}</span></span></div>
                   <div class="project-link-row"><span class="project-link-key">Status</span><span class="project-link-val"><span class="status-cell"><span class="status-dot ${dot}"></span><span>${esc(sy.status)}</span></span></span></div>
                   <div class="project-link-row"><span class="project-link-key">Revision</span><span class="project-link-val"><code>#${sy.remote_revision || 0}</code></span></div>
                   <div class="project-link-row"><span class="project-link-key">Last Synced</span><span class="project-link-val">${esc(sy.last_synced_at || "Just now")}</span></div>
@@ -456,12 +439,11 @@ export function renderSettingsView() {
         </div>`;
       })()}
 
-      <!-- Companion Browser Extension Pairing (Free Tier) -->
+      <!-- Companion Browser Extension Pairing -->
       <div class="resource-card" style="gap:12px">
         <div>
           <div style="display:flex;align-items:center;gap:8px">
             <div class="resource-card-name">Browser Extension Pairing</div>
-            <span class="pw-free-pill">FREE</span>
           </div>
           <div class="view-subtitle">Connect Chrome, Edge, or Brave (load <code>browser-extension/</code> unpacked) for 1-click autofill &amp; API key capture</div>
         </div>

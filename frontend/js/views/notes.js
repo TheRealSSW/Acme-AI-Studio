@@ -58,7 +58,6 @@ export function renderNotesView() {
       <div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <div class="section-page-title">Notes, Recovery Codes &amp; SSH Vault</div>
-          <span class="pw-free-pill">FREE</span>
         </div>
         <div class="section-page-subtitle">Encrypted private keys, 2FA backup codes, software licenses, Wi-Fi passwords &amp; sensitive notes — synced E2EE across devices</div>
       </div>

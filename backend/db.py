@@ -23,6 +23,7 @@ from backend.entitlements import (
     FEATURE_MIN_TIER,
     FREE_LIMITS,
     PLAN_BY_ID,
+    SUBSCRIPTIONS_ENABLED,
     PlanRestrictionError,
     get_entitlements,
     get_plan_price,
@@ -1069,7 +1070,7 @@ class DevFlowStore:
                 settings.get("plan_tier", "Free"),
                 settings.get("enforce_tiers", "true").lower() == "true",
             ),
-            "billing": self.get_billing_state(ws_id),
+            "billing": self.get_billing_state(ws_id) if SUBSCRIPTIONS_ENABLED else {},
             "saved_requests": self.list_saved_requests(ws_id),
             "team_vaults": self.list_team_vaults(ws_id),
             "update_info": get_update_info(
@@ -2996,6 +2997,8 @@ class DevFlowStore:
         return normalize_tier(row["value"] if row else self.DEFAULT_SETTINGS["plan_tier"])
 
     def is_tier_enforcement_enabled(self) -> bool:
+        if not SUBSCRIPTIONS_ENABLED:
+            return False
         with self._lock, self._connect() as conn:
             row = conn.execute("SELECT value FROM settings WHERE key = 'enforce_tiers'").fetchone()
         return (row["value"] if row else "true").lower() == "true"

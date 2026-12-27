@@ -5,9 +5,24 @@ from __future__ import annotations
 from typing import Any, Dict, List, Tuple
 
 
-APP_VERSION = "3.0.0"
+APP_VERSION = "3.0.1"
 
 RELEASES: List[Dict[str, Any]] = [
+    {
+        "version": "3.0.1",
+        "date": "2026-12-27",
+        "title": "All Features Unlocked & Free (Subscriptions Hidden During Beta)",
+        "summary": (
+            "Every feature in Acme AI Studio — including unlimited API keys/PATs, local & cloud storage "
+            "editing, the built-in IDE file editor, Analytics, API Playground, Repo Secret Scanner, "
+            "Teams & History, Pop-Outs, and Prompt Enhancer — is now completely unlocked and free to use "
+            "while subscriptions remain hidden in beta."
+        ),
+        "changes": [
+            {"type": "improved", "text": "All Features Free & Unlocked: removed tier caps and locks across API keys, local/cloud storage, IDE file editor, Analytics, API Playground, Security Scanner, Teams & History, and Pop-Out windows."},
+            {"type": "improved", "text": "Clean Subscription-Free UI: hidden the Plans & Billing tab, topbar Upgrade pill, plan badges, checkout modals, and sandbox tier switcher while billing stays in beta."},
+        ],
+    },
     {
         "version": "3.0.0",
         "date": "2026-12-27",
