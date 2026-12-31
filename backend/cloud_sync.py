@@ -307,6 +307,7 @@ class CloudSyncManager:
         self._syncing: bool = False
         self._last_error: str = ""
         self._pull_seq: int = 0
+        self._pending_unlock_sync: Optional[Dict[str, Any]] = None
         self._debounce_timer: Optional[threading.Timer] = None
         self._stop_event = threading.Event()
         self._load_hint_from_disk()
@@ -812,7 +813,12 @@ class CloudSyncManager:
         if local_tier != "Free":
             self.sync_plan_tier(local_tier)
 
-        # Immediately push current workspace as revision 1
+        # Immediately push current workspace as revision 1 (or defer until local vault is unlocked)
+        if self.store.crypto.is_locked:
+            with self._lock:
+                self._pending_unlock_sync = {"action": "register"}
+                self._dirty = True
+            return self.get_status()
         self.push_now()
         return self.get_status()
 
@@ -928,6 +934,14 @@ class CloudSyncManager:
             self.sync_plan_tier(local_tier)
 
         # Reconcile local & remote so nothing is ever lost on either device
+        if self.store.crypto.is_locked:
+            with self._lock:
+                self._pending_unlock_sync = {
+                    "action": "login",
+                    "remote_rev": remote_rev,
+                    "cloud_tier": cloud_tier,
+                }
+            return self.get_status()
         local_has_data = self.store.has_user_data()
         if remote_rev > 0:
             merge_mode = "merge" if local_has_data else "replace"
@@ -961,6 +975,7 @@ class CloudSyncManager:
             self._session = None
             self._sync_keys = None
             self._dirty = False
+            self._pending_unlock_sync = None
             self._last_error = ""
             self._save_session_to_disk()
         return self.get_status()
@@ -1553,6 +1568,16 @@ class CloudSyncManager:
             self._last_error = ""
             self._save_session_to_disk()
 
+        if self.store.crypto.is_locked:
+            with self._lock:
+                self._pending_unlock_sync = {
+                    "action": "recover",
+                    "remote_rev": remote_rev,
+                    "old_sync_keys": old_sync_keys,
+                    "new_sync_keys": (new_enc, new_mac),
+                }
+                self._dirty = True
+            return self.get_status()
         if remote_rev > 0 and old_sync_keys is not None:
             local_has_data = self.store.has_user_data()
             self.pull_now(mode="merge" if local_has_data else "replace")
@@ -1564,3 +1589,45 @@ class CloudSyncManager:
             self._save_session_to_disk()
         self.push_now()
         return self.get_status()
+
+    def on_vault_unlocked(self) -> None:
+        """Persist encrypted session and run any sync deferred while local vault was locked."""
+        with self._lock:
+            pending = self._pending_unlock_sync
+            self._pending_unlock_sync = None
+            if not self._session:
+                return
+            self._save_session_to_disk()
+        if not pending:
+            if self._dirty:
+                self.push_now()
+            return
+        action = pending.get("action")
+        if action == "register":
+            self.push_now()
+        elif action == "login":
+            remote_rev = int(pending.get("remote_rev") or 0)
+            local_has_data = self.store.has_user_data()
+            if remote_rev > 0:
+                self.pull_now(mode="merge" if local_has_data else "replace")
+                if local_has_data:
+                    self.push_now()
+            elif local_has_data:
+                self.push_now()
+        elif action == "recover":
+            remote_rev = int(pending.get("remote_rev") or 0)
+            old_sync_keys = pending.get("old_sync_keys")
+            new_sync_keys = pending.get("new_sync_keys")
+            if old_sync_keys is not None:
+                with self._lock:
+                    self._sync_keys = old_sync_keys
+            if remote_rev > 0 and old_sync_keys is not None:
+                local_has_data = self.store.has_user_data()
+                self.pull_now(mode="merge" if local_has_data else "replace")
+            if new_sync_keys is not None:
+                with self._lock:
+                    self._sync_keys = new_sync_keys
+                    if self._session:
+                        self._session["has_recovery_kit"] = False
+                    self._save_session_to_disk()
+            self.push_now()

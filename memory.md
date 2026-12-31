@@ -8,7 +8,7 @@ Persistent chronological record of all major engineering actions, design decisio
 
 - **App Name**: Acme AI Studio (cross-platform API Key, Database, Project & Cloud Storage Workflow Manager)
 - **Target Platforms**: Windows, macOS, Linux (zero-dependency Python 3.9+ backend + optional Electron packager for `.exe` / `.dmg` / `.AppImage` / `.deb`)
-- **Current Version**: `v3.1.0`
+- **Current Version**: `v3.1.1`
 - **Security Model**: Local SQLite database (`data/devflow.db`) with **NIST SP 800-38D AES-256-GCM** encryption (`backend/aes_gcm.py` via OpenSSL `EVP_aes_256_gcm` ctypes + verified pure-Python fallback, format `v2:<nonce12>:<ciphertext>:<tag16>`, AAD domain binding `v2:`) and **OWASP PBKDF2-SHA256 (600,000 iterations)** key wrapping. Full backward-compatibility for legacy `v1:` data + 1-click migration in Settings. HTTP API bound strictly to `127.0.0.1`.
 - **UI Philosophy**: Deeper matte charcoal-obsidian desktop interface (`#0d0f14` canvas) with refined steel-blue accents (`#385282`), no synthetic macOS traffic-lights bar, clean organized page headers, and full runtime customization.
 
@@ -40,6 +40,10 @@ Persistent chronological record of all major engineering actions, design decisio
 ---
 
 ## Chronological Action Log
+
+### `v3.1.1` — 2026-12-31 (Fix Forced Login When Master Password Lock Is Enabled)
+- **Backend Fix (`backend/server.py`, `backend/cloud_sync.py`)**: Added `/api/sync/{login,register,recover,logout,test-server,default-server}` and `/api/native/pick-folder` to the vault-lock `public_routes` allowlist so signed-out users with a local Master Password are never blocked with HTTP `423` on the Login Gate. Deferred `push_now`/`pull_now` and `.sync_session` encryption until `on_vault_unlocked()` runs right after `POST /api/vault/unlock`.
+- **UI & Regression Test (`frontend/js/app.js`, `tests/test_suite.py`, `backend/db.py`)**: Added **Sign Out / Switch Account** button on the Master Password lock screen, `test_forced_login_works_when_master_password_locked` regression test, and replaced `INSERT OR REPLACE` on `workspaces`/`api_keys`/`projects`/`ai_chats` in `apply_full_snapshot()` with `ON CONFLICT(id) DO UPDATE` to prevent SQLite `ON DELETE CASCADE` from wiping local secrets during merge sync.
 
 ### `v3.1.0` — 2026-12-31 (Hosted Default Sync, Account 2FA, Recovery Kit, Importers, CI & Screenshots)
 - **Hosted Default Sync (`backend/cloud_sync.py`, `frontend/js/app.js`, `views/secondary.js`)**: Switched default sync server URL to hosted Cloudflare Workers (`https://acme-ai-studio-sync.willemsensamuel03.workers.dev`) with 1-click **Use Cloud** / **Use Local** switching.

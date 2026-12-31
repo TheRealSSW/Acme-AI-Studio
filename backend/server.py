@@ -257,12 +257,19 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
                     )
                     return
 
-                # Enforce vault lock on all API routes except status, bootstrap, and unlock
+                # Enforce vault lock on all API routes except status, bootstrap, unlock, and sign-in/account auth routes
                 public_routes = {
                     ("GET", ("bootstrap",)),
                     ("GET", ("vault", "status")),
                     ("POST", ("vault", "unlock")),
                     ("GET", ("sync", "status")),
+                    ("POST", ("sync", "login")),
+                    ("POST", ("sync", "register")),
+                    ("POST", ("sync", "recover")),
+                    ("POST", ("sync", "logout")),
+                    ("POST", ("sync", "test-server")),
+                    ("PUT", ("sync", "default-server")),
+                    ("POST", ("native", "pick-folder")),
                     ("GET", ("ext", "health")),
                 }
                 if store.crypto.is_locked and (method, tuple(parts)) not in public_routes:
@@ -449,6 +456,11 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
                         except VaultError as exc:
                             self._send_json({"error": str(exc)}, 401)
                             return
+                        if sync_manager is not None:
+                            try:
+                                sync_manager.on_vault_unlocked()
+                            except Exception:
+                                pass
                         self._send_json({"ok": True, "vault": store.get_vault_status()})
                         return
                     if method == "POST" and parts == ["vault", "lock"]:

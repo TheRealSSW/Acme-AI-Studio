@@ -5,9 +5,26 @@ from __future__ import annotations
 from typing import Any, Dict, List, Tuple
 
 
-APP_VERSION = "3.1.0"
+APP_VERSION = "3.1.1"
 
 RELEASES: List[Dict[str, Any]] = [
+    {
+        "version": "3.1.1",
+        "date": "2026-12-31",
+        "title": "Fix Forced Login When Master Password Lock Is Enabled",
+        "summary": (
+            "Fixes an issue where users who enabled a local Master Password were blocked with "
+            "'Vault is locked. Enter your master password to unlock.' when trying to sign in or "
+            "create an account on the Login Gate. Account authentication now completes first, "
+            "followed cleanly by local vault unlock and automatic deferred sync."
+        ),
+        "changes": [
+            {"type": "improved", "text": "Fixed Auth + Master Password Deadlock: sign-in, account creation, recovery, server testing, and folder picking now work even while the local vault is locked with a Master Password."},
+            {"type": "improved", "text": "Deferred Post-Unlock Sync: after signing in while locked, cloud sync runs automatically the moment you unlock your local vault."},
+            {"type": "new", "text": "Sign Out / Switch Account on Lock Screen: added a quick escape button directly on the Master Password lock screen."},
+            {"type": "improved", "text": "Safe Cloud Merge Sync: switched parent snapshot upserts to ON CONFLICT DO UPDATE so SQLite ON DELETE CASCADE never wipes local secrets during a merge sync."},
+        ],
+    },
     {
         "version": "3.1.0",
         "date": "2026-12-31",

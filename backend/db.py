@@ -2154,8 +2154,13 @@ class DevFlowStore:
             for w in workspaces:
                 conn.execute(
                     """
-                    INSERT OR REPLACE INTO workspaces (id, name, team_name, workspace_label, default_env, created_at)
+                    INSERT INTO workspaces (id, name, team_name, workspace_label, default_env, created_at)
                     VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        name = excluded.name,
+                        team_name = excluded.team_name,
+                        workspace_label = excluded.workspace_label,
+                        default_env = excluded.default_env
                     """,
                     (
                         w["id"], w["name"], w.get("team_name", w["name"]),
@@ -2171,12 +2176,36 @@ class DevFlowStore:
                 sec = str(k.get("secret_plain") or "")
                 conn.execute(
                     """
-                    INSERT OR REPLACE INTO api_keys (
+                    INSERT INTO api_keys (
                         id, workspace_id, name, provider, category, key_type, key_prefix, key_preview,
                         secret_encrypted, environment, tags_json, status, expires_at, expires_in_days,
                         scopes, rotated_at, rotation_count, last_verified_at, last_verify_ok,
                         last_verify_message, last_used_label, last_used_at, notes, sort_order, created_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        workspace_id = excluded.workspace_id,
+                        name = excluded.name,
+                        provider = excluded.provider,
+                        category = excluded.category,
+                        key_type = excluded.key_type,
+                        key_prefix = excluded.key_prefix,
+                        key_preview = excluded.key_preview,
+                        secret_encrypted = excluded.secret_encrypted,
+                        environment = excluded.environment,
+                        tags_json = excluded.tags_json,
+                        status = excluded.status,
+                        expires_at = excluded.expires_at,
+                        expires_in_days = excluded.expires_in_days,
+                        scopes = excluded.scopes,
+                        rotated_at = excluded.rotated_at,
+                        rotation_count = excluded.rotation_count,
+                        last_verified_at = excluded.last_verified_at,
+                        last_verify_ok = excluded.last_verify_ok,
+                        last_verify_message = excluded.last_verify_message,
+                        last_used_label = excluded.last_used_label,
+                        last_used_at = excluded.last_used_at,
+                        notes = excluded.notes,
+                        sort_order = excluded.sort_order
                     """,
                     (
                         k["id"], k.get("workspace_id") or fallback_ws_id, k["name"],
@@ -2238,10 +2267,25 @@ class DevFlowStore:
             for p in projects:
                 conn.execute(
                     """
-                    INSERT OR REPLACE INTO projects (
+                    INSERT INTO projects (
                         id, workspace_id, name, kind, provider, path_or_bucket, region, badge_label, pinned,
                         linked_db_ids_json, linked_key_ids_json, linked_cloud_id, tags_json, notes, sort_order, created_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        workspace_id = excluded.workspace_id,
+                        name = excluded.name,
+                        kind = excluded.kind,
+                        provider = excluded.provider,
+                        path_or_bucket = excluded.path_or_bucket,
+                        region = excluded.region,
+                        badge_label = excluded.badge_label,
+                        pinned = excluded.pinned,
+                        linked_db_ids_json = excluded.linked_db_ids_json,
+                        linked_key_ids_json = excluded.linked_key_ids_json,
+                        linked_cloud_id = excluded.linked_cloud_id,
+                        tags_json = excluded.tags_json,
+                        notes = excluded.notes,
+                        sort_order = excluded.sort_order
                     """,
                     (
                         p["id"], p.get("workspace_id") or fallback_ws_id, p["name"], p.get("kind", "local"),
@@ -2342,11 +2386,25 @@ class DevFlowStore:
             for ch in ai_chats:
                 conn.execute(
                     """
-                    INSERT OR REPLACE INTO ai_chats (
+                    INSERT INTO ai_chats (
                         id, workspace_id, ai_project_id, account_id, model, title, system_prompt,
                         temperature, max_tokens, pinned, total_tokens, total_cost_usd,
                         cli_session_id, updated_at, created_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        workspace_id = excluded.workspace_id,
+                        ai_project_id = excluded.ai_project_id,
+                        account_id = excluded.account_id,
+                        model = excluded.model,
+                        title = excluded.title,
+                        system_prompt = excluded.system_prompt,
+                        temperature = excluded.temperature,
+                        max_tokens = excluded.max_tokens,
+                        pinned = excluded.pinned,
+                        total_tokens = excluded.total_tokens,
+                        total_cost_usd = excluded.total_cost_usd,
+                        cli_session_id = excluded.cli_session_id,
+                        updated_at = excluded.updated_at
                     """,
                     (
                         ch["id"], ch.get("workspace_id") or fallback_ws_id,

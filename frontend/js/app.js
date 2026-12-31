@@ -1143,6 +1143,7 @@ function renderLockScreen() {
             ? `<button type="button" class="btn btn-secondary" style="width:100%;justify-content:center" data-action="quick-unlock-vault">Unlock with OS Keychain</button>`
             : ""
         }
+        <button type="button" class="btn-link" style="background:none;border:none;color:var(--text-muted);font-size:11.5px;cursor:pointer;padding:2px 0" data-action="logout-from-lock">Sign Out / Switch Account</button>
       </form>
     </div>
   `;
@@ -2222,6 +2223,12 @@ document.addEventListener("click", async (e) => {
         return;
       case "close-popout-self":
         window.acmeDesktop?.closeSelf?.();
+        return;
+      case "logout-from-lock":
+        try { await api.syncLogout(); } catch {}
+        state.lockError = "";
+        state.authError = "";
+        await refresh(true);
         return;
       case "spotlight-copy-key":
         await handleSpotlightCopy(id);

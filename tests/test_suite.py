@@ -257,6 +257,85 @@ class TestFullServerFlow(unittest.TestCase):
             cs_mod.DEFAULT_SYNC_SERVER_URL = old_def
             tmp.cleanup()
 
+    def test_forced_login_works_when_master_password_locked(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        data_dir = Path(tmp.name) / "data"
+        data_dir.mkdir()
+        store = DevFlowStore(data_dir)
+        ws_id = store.get_bootstrap()["workspace"]["id"]
+        store.create_key({
+            "workspace_id": ws_id, "name": "PreLockKey", "provider": "openai",
+            "category": "AI & LLM Models", "secret": "sk-before-lock", "environment": "Production",
+        })
+        store.crypto.set_password("MasterPass!123")
+        store.crypto.lock()
+        self.assertTrue(store.crypto.is_locked)
+
+        sync_port = _free_port()
+        sync_srv = create_sync_server("127.0.0.1", sync_port, Path(tmp.name) / "sync_backend")
+        threading.Thread(target=sync_srv.serve_forever, daemon=True).start()
+        sync_url = f"http://127.0.0.1:{sync_port}"
+        old_env = os.environ.get("ACME_SYNC_SERVER_URL")
+        old_def = cs_mod.DEFAULT_SYNC_SERVER_URL
+        os.environ["ACME_SYNC_SERVER_URL"] = sync_url
+        cs_mod.DEFAULT_SYNC_SERVER_URL = sync_url
+        sync_mgr = CloudSyncManager(store)
+
+        app_port = _free_port()
+        httpd = ThreadingHTTPServer(("127.0.0.1", app_port), make_handler(store, Path("frontend"), sync_mgr))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{app_port}"
+
+        try:
+            # Signed-out bootstrap shows Login Gate even when vault is locked
+            st, bs = _http_json(f"{base}/api/bootstrap")
+            self.assertEqual(st, 200)
+            self.assertTrue(bs["auth_required"])
+            self.assertFalse(bs["locked"])
+
+            # Creating a new account while vault is locked MUST succeed (201, NOT 423!)
+            st, reg = _http_json(f"{base}/api/sync/register", "POST", {
+                "email": "locked@acme.test", "password": "AccountPassword!123",
+                "mode": "server", "server_url": sync_url, "remember_device": False,
+            })
+            self.assertEqual(st, 201, reg)
+            self.assertTrue(reg["logged_in"])
+
+            # Now bootstrap cleanly transitions to Master Password Lock screen
+            st, bs2 = _http_json(f"{base}/api/bootstrap")
+            self.assertEqual(st, 200)
+            self.assertFalse(bs2["auth_required"])
+            self.assertTrue(bs2["locked"])
+
+            # Unlocking vault runs deferred cloud push automatically!
+            st, ul = _http_json(f"{base}/api/vault/unlock", "POST", {"password": "MasterPass!123"})
+            self.assertEqual(st, 200, ul)
+            self.assertFalse(ul["vault"]["locked"])
+            st, sy = _http_json(f"{base}/api/sync/status")
+            self.assertEqual(st, 200)
+            self.assertGreaterEqual(sy["remote_revision"], 1)
+
+            # Logout, re-lock vault, and confirm login also succeeds (200, NOT 423!)
+            st, _ = _http_json(f"{base}/api/sync/logout", "POST", {})
+            self.assertEqual(st, 200)
+            store.crypto.lock()
+            st, lg = _http_json(f"{base}/api/sync/login", "POST", {
+                "email": "locked@acme.test", "password": "AccountPassword!123",
+                "mode": "server", "server_url": sync_url, "remember_device": False,
+            })
+            self.assertEqual(st, 200, lg)
+            self.assertTrue(lg["logged_in"])
+        finally:
+            sync_mgr.stop()
+            httpd.shutdown()
+            sync_srv.shutdown()
+            if old_env is None:
+                os.environ.pop("ACME_SYNC_SERVER_URL", None)
+            else:
+                os.environ["ACME_SYNC_SERVER_URL"] = old_env
+            cs_mod.DEFAULT_SYNC_SERVER_URL = old_def
+            tmp.cleanup()
+
 
 if __name__ == "__main__":
     unittest.main()

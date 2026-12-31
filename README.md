@@ -2,7 +2,7 @@
 
 **Your encrypted cross-platform desktop hub for API keys, PATs, passwords, 2FA, SSH keys, databases, projects, workflows, and AI — built for Windows, macOS, and Linux.**
 
-![Version](https://img.shields.io/badge/version-v3.1.0-4f7cff?style=flat-square)
+![Version](https://img.shields.io/badge/version-v3.1.1-4f7cff?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-385282?style=flat-square)
 ![Encryption](https://img.shields.io/badge/security-AES--256--GCM%20%7C%20E2EE-10b981?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)
@@ -25,7 +25,7 @@ Developers juggle secrets across `.env` files, browser tabs, password managers, 
 
 ---
 
-## Key Features (`v3.1.0`)
+## Key Features (`v3.1.1`)
 
 - **Instant Zero-Knowledge Cloud Sync (Hosted Default)** — Connects out of the box to the hosted **Cloudflare Workers + D1** sync backend (AES-256-GCM envelopes) with 1-click switching to self-hosted, local (`127.0.0.1:4899`), or a **Cloud Drive Folder** (OneDrive, iCloud, Dropbox, Google Drive).
 - **Account 2FA (TOTP), Emergency Recovery Kit & Change Password** — Protect your account sign-in with an authenticator app, generate an offline printable `ACME-...` recovery kit to rescue forgotten passwords safely, and rotate your account password anytime.
@@ -53,13 +53,13 @@ Developers juggle secrets across `.env` files, browser tabs, password managers, 
 Grab the latest installers from **[GitHub Releases](https://github.com/TheRealSSW/Acme-AI-Studio/releases/latest)**:
 
 ### Windows (`x64`)
-- **Installer**: `Acme AI Studio Setup 3.1.0.exe` (recommended — supports in-app auto-updates)
-- **Portable**: `Acme AI Studio 3.1.0.exe` (no install needed)
+- **Installer**: `Acme AI Studio Setup 3.1.1.exe` (recommended — supports in-app auto-updates)
+- **Portable**: `Acme AI Studio 3.1.1.exe` (no install needed)
 - Bundles native `acme-backend.exe` — zero external dependencies.
 
 ### macOS (`arm64` Apple Silicon & `x64` Intel)
-- **Apple Silicon**: `Acme AI Studio-3.1.0-arm64-mac.zip`
-- **Intel Mac**: `Acme AI Studio-3.1.0-x64-mac.zip`
+- **Apple Silicon**: `Acme AI Studio-3.1.1-arm64-mac.zip`
+- **Intel Mac**: `Acme AI Studio-3.1.1-x64-mac.zip`
 - Unzip and drag **`Acme AI Studio.app`** into `/Applications`. Includes a self-contained CPython 3.11.18 runtime (no Homebrew or Python needed).
 - *First-launch note for unsigned builds*: If macOS Gatekeeper warns that the app is damaged or from an unidentified developer, run once in Terminal:
   ```bash
@@ -67,14 +67,14 @@ Grab the latest installers from **[GitHub Releases](https://github.com/TheRealSS
   ```
 
 ### Linux (`x64`)
-- **Setup bundle**: `Acme-AI-Studio-3.1.0-Linux-Setup.tar.gz`
+- **Setup bundle**: `Acme-AI-Studio-3.1.1-Linux-Setup.tar.gz`
   ```bash
-  tar -xzf Acme-AI-Studio-3.1.0-Linux-Setup.tar.gz
-  cd Acme-AI-Studio-3.1.0-Linux-Setup
+  tar -xzf Acme-AI-Studio-3.1.1-Linux-Setup.tar.gz
+  cd Acme-AI-Studio-3.1.1-Linux-Setup
   ./Install-Linux.sh
   ```
   *(Run `./Install-Linux.sh --uninstall` to remove cleanly.)*
-- **Portable tarball**: `acme-ai-studio-3.1.0.tar.gz`
+- **Portable tarball**: `acme-ai-studio-3.1.1.tar.gz`
 - Includes a self-contained CPython 3.11.18 runtime — no system Python needed.
 
 ### Companion Browser Extension (Chrome / Edge / Brave)
