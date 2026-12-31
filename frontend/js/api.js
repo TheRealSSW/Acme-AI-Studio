@@ -26,7 +26,9 @@ async function request(path, options = {}) {
     if (res.status === 401 && errObj.auth_required) {
       document.dispatchEvent(new CustomEvent("acme:auth-required"));
     }
-    throw new Error(msg);
+    const err = new Error(msg);
+    if (errObj.totp_required) err.totpRequired = true;
+    throw err;
   }
   if (ctype.includes("application/json")) {
     return res.json();
@@ -60,6 +62,14 @@ export const api = {
   syncStatus: () => request("/api/sync/status"),
   syncRegister: (data) => request("/api/sync/register", { method: "POST", body: data }),
   syncLogin: (data) => request("/api/sync/login", { method: "POST", body: data }),
+  syncRecover: (data) => request("/api/sync/recover", { method: "POST", body: data }),
+  syncChangePassword: (currentPassword, newPassword) =>
+    request("/api/sync/change-password", { method: "POST", body: { current_password: currentPassword, new_password: newPassword } }),
+  syncGenerateRecoveryKit: () => request("/api/sync/recovery-kit", { method: "POST", body: {} }),
+  syncSetup2fa: () => request("/api/sync/2fa/setup", { method: "POST", body: {} }),
+  syncEnable2fa: (code) => request("/api/sync/2fa/enable", { method: "POST", body: { code } }),
+  syncDisable2fa: (code, password) =>
+    request("/api/sync/2fa/disable", { method: "POST", body: { code, password } }),
   syncLogout: () => request("/api/sync/logout", { method: "POST" }),
   syncNow: (direction = "auto") => request("/api/sync/now", { method: "POST", body: { direction } }),
   syncUpdateSettings: (data) => request("/api/sync/settings", { method: "PUT", body: data }),
@@ -87,8 +97,10 @@ export const api = {
   revealPassword: (id) => request(`/api/passwords/${encodeURIComponent(id)}/reveal`, { method: "POST" }),
   getPasswordTotp: (id) => request(`/api/passwords/${encodeURIComponent(id)}/totp`),
   generatePassword: (opts = {}) => request("/api/passwords/generate", { method: "POST", body: opts }),
-  importPasswordsCsv: (csvText, workspaceId) =>
-    request("/api/passwords/import-csv", { method: "POST", body: { csv_text: csvText, workspace_id: workspaceId } }),
+  importPasswordsCsv: (csvText, workspaceId, filename = "") =>
+    request("/api/passwords/import-csv", { method: "POST", body: { csv_text: csvText, workspace_id: workspaceId, filename } }),
+  importPasswords: (text, workspaceId, filename = "") =>
+    request("/api/passwords/import", { method: "POST", body: { csv_text: text, workspace_id: workspaceId, filename } }),
   exportPasswordsCsv: (workspaceId) =>
     request(`/api/passwords/export-csv${workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : ""}`),
   checkPasswordBreach: (id) =>
@@ -107,6 +119,8 @@ export const api = {
   revealNote: (id) => request(`/api/notes/${encodeURIComponent(id)}/reveal`, { method: "POST" }),
   generateSshKeypair: (comment = "acme-ai-studio") =>
     request("/api/notes/generate-ssh", { method: "POST", body: { comment } }),
+  importLocalSshKeys: (workspaceId, sshDir = "") =>
+    request("/api/notes/import-ssh", { method: "POST", body: { workspace_id: workspaceId, ssh_dir: sshDir } }),
   rotateExtToken: () => request("/api/settings/rotate-ext-token", { method: "POST" }),
 
   // API Keys

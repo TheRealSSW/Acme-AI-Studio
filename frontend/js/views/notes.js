@@ -62,6 +62,7 @@ export function renderNotesView() {
         <div class="section-page-subtitle">Encrypted private keys, 2FA backup codes, software licenses, Wi-Fi passwords &amp; sensitive notes — synced E2EE across devices</div>
       </div>
       <div class="toolbar-actions">
+        <button class="btn btn-secondary" data-action="import-local-ssh">${uiIcon("upload", 13)} Import ~/.ssh</button>
         <button class="btn btn-secondary" data-action="open-add-ssh">${uiIcon("terminal", 13)} New SSH Keypair</button>
         <button class="btn btn-primary" data-action="open-add-note">${uiIcon("plus", 13)} Add Secure Item</button>
       </div>

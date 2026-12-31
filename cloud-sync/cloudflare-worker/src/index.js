@@ -1,7 +1,8 @@
-// Acme AI Studio v3.0.0 — Zero-Knowledge E2EE Sync Server (Cloudflare Workers + D1)
-// Stores ONLY salted auth verifiers, opaque hashed session tokens, and client-encrypted AES-256-GCM envelopes.
+// Acme AI Studio v3.1.0 — Zero-Knowledge E2EE Sync Server (Cloudflare Workers + D1)
+// Stores ONLY salted auth verifiers, opaque hashed session tokens, optional 2FA secrets,
+// client-wrapped recovery blobs, and client-encrypted AES-256-GCM envelopes.
 
-const WORKER_VERSION = "3.0.0";
+const WORKER_VERSION = "3.1.0";
 const RATE_LIMIT_MAX_ATTEMPTS = 20;
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 
@@ -72,6 +73,62 @@ function bearerToken(req) {
   return hdr.startsWith("Bearer ") ? hdr.slice(7).trim() : "";
 }
 
+const B32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+function randomBase32(bytesLen = 20) {
+  const bytes = new Uint8Array(bytesLen);
+  crypto.getRandomValues(bytes);
+  let bits = "";
+  for (const b of bytes) bits += b.toString(2).padStart(8, "0");
+  let out = "";
+  for (let i = 0; i + 5 <= bits.length; i += 5) {
+    out += B32_ALPHABET[parseInt(bits.slice(i, i + 5), 2)];
+  }
+  return out;
+}
+
+function base32ToBytes(b32) {
+  const clean = String(b32 || "").toUpperCase().replace(/[^A-Z2-7]/g, "");
+  let bits = "";
+  for (const ch of clean) {
+    const idx = B32_ALPHABET.indexOf(ch);
+    if (idx === -1) continue;
+    bits += idx.toString(2).padStart(5, "0");
+  }
+  const out = new Uint8Array(Math.floor(bits.length / 8));
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
+  }
+  return out;
+}
+
+async function computeTotpAt(secretB32, counter, digits = 6) {
+  const keyBytes = base32ToBytes(secretB32);
+  if (!keyBytes.length) return "";
+  const msg = new Uint8Array(8);
+  let c = BigInt(counter);
+  for (let i = 7; i >= 0; i--) {
+    msg[i] = Number(c & 0xffn);
+    c >>= 8n;
+  }
+  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, msg));
+  const offset = sig[sig.length - 1] & 0x0f;
+  const bin = ((sig[offset] & 0x7f) << 24) | (sig[offset + 1] << 16) | (sig[offset + 2] << 8) | sig[offset + 3];
+  return String(bin % 10 ** digits).padStart(digits, "0");
+}
+
+async function verifyTotp(secretB32, code, window = 1) {
+  const clean = String(code || "").replace(/\s+/g, "");
+  if (!/^\d{6}$/.test(clean) || !secretB32) return false;
+  const counter = Math.floor(Date.now() / 1000 / 30);
+  for (let delta = -window; delta <= window; delta++) {
+    const candidate = await computeTotpAt(secretB32, counter + delta, 6);
+    if (candidate && timingSafeEq(candidate, clean)) return true;
+  }
+  return false;
+}
+
 async function checkRateLimit(env, req, action) {
   const ip = req.headers.get("CF-Connecting-IP") || req.headers.get("X-Forwarded-For") || "unknown";
   const key = `${action}:${ip}`;
@@ -103,7 +160,8 @@ async function authDevice(env, req) {
   if (!tok) return null;
   const th = await sha256Hex(tok);
   const row = await env.DB.prepare(
-    `SELECT d.id AS device_id, d.user_id, d.name AS device_name, u.email, u.display_name, u.plan_tier
+    `SELECT d.id AS device_id, d.user_id, d.name AS device_name, u.email, u.display_name, u.plan_tier,
+            u.totp_enabled, u.recovery_blob_json
      FROM devices d JOIN users u ON u.id = d.user_id WHERE d.token_hash = ?`
   ).bind(th).first();
   if (!row) return null;
@@ -176,6 +234,17 @@ export default {
         const { verifierHex } = await hashAuthKey(authKey, user.auth_salt);
         if (!timingSafeEq(verifierHex, user.auth_verifier)) return jsonResp({ error: "Invalid email or password" }, 401);
 
+        if (Number(user.totp_enabled || 0) === 1 && user.totp_secret) {
+          const code = String(b.totp_code || "").trim();
+          if (!code) {
+            return jsonResp({ error: "Two-factor authentication code required", totp_required: true }, 403);
+          }
+          const ok2fa = await verifyTotp(user.totp_secret, code, 1);
+          if (!ok2fa) {
+            return jsonResp({ error: "Invalid 2FA authenticator code", totp_required: true }, 401);
+          }
+        }
+
         const devId = `dev_${randomHex(6)}`;
         const token = `${randomHex(24)}${randomHex(16)}`;
         const tokenHash = await sha256Hex(token);
@@ -188,7 +257,63 @@ export default {
           token,
           device_id: devId,
           revision: vault ? Number(vault.revision) : 0,
-          user: { id: user.id, email: user.email, display_name: user.display_name, plan_tier: user.plan_tier },
+          user: {
+            id: user.id,
+            email: user.email,
+            display_name: user.display_name,
+            plan_tier: user.plan_tier,
+            totp_enabled: Number(user.totp_enabled || 0) === 1,
+            has_recovery_kit: Boolean(user.recovery_blob_json),
+          },
+        });
+      }
+
+      if (method === "POST" && path === "/v1/auth/recover") {
+        const allowed = await checkRateLimit(env, request, "recover");
+        if (!allowed) return jsonResp({ error: "Too many recovery attempts. Please wait 15 minutes." }, 429);
+
+        const b = await request.json();
+        const email = String(b.email || "").trim().toLowerCase();
+        const recoveryAuthKey = String(b.recovery_auth_key || "");
+        const newAuthKey = String(b.new_auth_key || "");
+        if (!email.includes("@") || recoveryAuthKey.length < 32 || newAuthKey.length < 32) {
+          return jsonResp({ error: "Valid email, recovery key, and new password are required" }, 400);
+        }
+        const user = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
+        if (!user || !user.recovery_salt || !user.recovery_verifier) {
+          return jsonResp({ error: "No recovery kit configured for this account" }, 401);
+        }
+        const { verifierHex } = await hashAuthKey(recoveryAuthKey, user.recovery_salt);
+        if (!timingSafeEq(verifierHex, user.recovery_verifier)) {
+          return jsonResp({ error: "Invalid email or recovery key" }, 401);
+        }
+        const nextAuth = await hashAuthKey(newAuthKey);
+        const devId = `dev_${randomHex(6)}`;
+        const token = `${randomHex(24)}${randomHex(16)}`;
+        const tokenHash = await sha256Hex(token);
+        const now = new Date().toISOString();
+        await env.DB.batch([
+          env.DB.prepare("UPDATE users SET auth_salt = ?, auth_verifier = ? WHERE id = ?")
+            .bind(nextAuth.saltHex, nextAuth.verifierHex, user.id),
+          env.DB.prepare(
+            "INSERT INTO devices (id, user_id, name, platform, token_hash, last_seen_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+          ).bind(devId, user.id, String(b.device_name || "Device"), String(b.platform || ""), tokenHash, now, now),
+        ]);
+        const vault = await env.DB.prepare("SELECT revision FROM vaults WHERE user_id = ?").bind(user.id).first();
+        logEvent("info", "account_recovered", { user_id: user.id });
+        return jsonResp({
+          token,
+          device_id: devId,
+          revision: vault ? Number(vault.revision) : 0,
+          recovery_blob_json: user.recovery_blob_json || "",
+          user: {
+            id: user.id,
+            email: user.email,
+            display_name: user.display_name,
+            plan_tier: user.plan_tier,
+            totp_enabled: Number(user.totp_enabled || 0) === 1,
+            has_recovery_kit: Boolean(user.recovery_blob_json),
+          },
         });
       }
 
@@ -264,9 +389,63 @@ export default {
           return jsonResp({ error: "Current password is incorrect" }, 401);
         }
         const updated = await hashAuthKey(newKey);
-        await env.DB.prepare("UPDATE users SET auth_salt = ?, auth_verifier = ? WHERE id = ?")
-          .bind(updated.saltHex, updated.verifierHex, ctx.user_id).run();
+        await env.DB.prepare(
+          "UPDATE users SET auth_salt = ?, auth_verifier = ?, recovery_salt = '', recovery_verifier = '', recovery_blob_json = '' WHERE id = ?"
+        ).bind(updated.saltHex, updated.verifierHex, ctx.user_id).run();
         return jsonResp({ ok: true });
+      }
+
+      if (method === "POST" && path === "/v1/auth/2fa/setup") {
+        const secret = randomBase32(20);
+        await env.DB.prepare("UPDATE users SET totp_secret = ?, totp_enabled = 0 WHERE id = ?")
+          .bind(secret, ctx.user_id).run();
+        const label = encodeURIComponent(`Acme AI Studio:${ctx.email}`);
+        const otpauth_uri = `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent("Acme AI Studio")}&algorithm=SHA1&digits=6&period=30`;
+        return jsonResp({ ok: true, secret, otpauth_uri });
+      }
+
+      if (method === "POST" && path === "/v1/auth/2fa/enable") {
+        const b = await request.json();
+        const user = await env.DB.prepare("SELECT totp_secret FROM users WHERE id = ?").bind(ctx.user_id).first();
+        if (!user || !user.totp_secret) return jsonResp({ error: "Run 2FA setup first" }, 400);
+        const valid = await verifyTotp(user.totp_secret, b.code, 1);
+        if (!valid) return jsonResp({ error: "Invalid 6-digit authenticator code" }, 400);
+        await env.DB.prepare("UPDATE users SET totp_enabled = 1 WHERE id = ?").bind(ctx.user_id).run();
+        return jsonResp({ ok: true, totp_enabled: true });
+      }
+
+      if (method === "POST" && path === "/v1/auth/2fa/disable") {
+        const b = await request.json();
+        const user = await env.DB.prepare("SELECT totp_secret, totp_enabled, auth_salt, auth_verifier FROM users WHERE id = ?")
+          .bind(ctx.user_id).first();
+        if (!user) return jsonResp({ error: "User not found" }, 404);
+        let verified = false;
+        if (b.code && user.totp_secret) {
+          verified = await verifyTotp(user.totp_secret, b.code, 1);
+        }
+        if (!verified && b.auth_key) {
+          const { verifierHex } = await hashAuthKey(String(b.auth_key), user.auth_salt);
+          verified = timingSafeEq(verifierHex, user.auth_verifier);
+        }
+        if (!verified && Number(user.totp_enabled || 0) === 1) {
+          return jsonResp({ error: "Provide a valid 2FA code or your account password to disable 2FA" }, 401);
+        }
+        await env.DB.prepare("UPDATE users SET totp_secret = '', totp_enabled = 0 WHERE id = ?").bind(ctx.user_id).run();
+        return jsonResp({ ok: true, totp_enabled: false });
+      }
+
+      if (method === "PUT" && path === "/v1/auth/recovery") {
+        const b = await request.json();
+        const recKey = String(b.recovery_auth_key || "");
+        const blobJson = String(b.recovery_blob_json || "");
+        if (recKey.length < 32 || !blobJson) {
+          return jsonResp({ error: "Recovery auth key and wrapped blob are required" }, 400);
+        }
+        const { saltHex, verifierHex } = await hashAuthKey(recKey);
+        await env.DB.prepare(
+          "UPDATE users SET recovery_salt = ?, recovery_verifier = ?, recovery_blob_json = ? WHERE id = ?"
+        ).bind(saltHex, verifierHex, blobJson, ctx.user_id).run();
+        return jsonResp({ ok: true, has_recovery_kit: true });
       }
 
       if (method === "GET" && path === "/v1/billing/plan") {

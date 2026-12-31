@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run Python unit & E2E test suite
+        run: python -m unittest discover -s tests -v
+
+      - name: Check Electron, Worker & Extension JS syntax
+        run: |
+          node --check electron/main.js
+          node --check electron/preload.js
+          node --check electron/providerBridge.js
+          node --check cloud-sync/cloudflare-worker/src/index.js
+          for f in browser-extension/*.js; do node --check "$f"; done
+
+      - name: Check frontend ESM modules & unique exports
+        run: |
+          python - <<'EOF'
+          import glob, re, subprocess, sys
+          for f in sorted(glob.glob("frontend/js/**/*.js", recursive=True)):
+              src = open(f, encoding="utf-8").read()
+              exports = re.findall(r"^\s*export\s+(?:async\s+)?(?:function|const|let|class)\s+([A-Za-z0-9_$]+)", src, re.M)
+              dupes = [x for x in set(exports) if exports.count(x) > 1]
+              if dupes:
+                  sys.exit(f"Duplicate exports in {f}: {dupes}")
+              r = subprocess.run(["node", "--input-type=module", "--check"], input=src, capture_output=True, text=True)
+              if r.returncode != 0:
+                  sys.exit(f"ESM error in {f}: {r.stderr}")
+          print("All frontend ESM modules passed.")
+          EOF

@@ -15,7 +15,7 @@ from typing import Any, Dict, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
 from backend import ai_engine, billing, db_studio, passwords as password_tools, playground, security_tools, storage_editor, workflows_engine
-from backend.cloud_sync import CloudSyncManager, probe_sync_server
+from backend.cloud_sync import CloudSyncManager, TotpRequiredError, probe_sync_server
 from backend.crypto import VaultError, VaultLockedError
 from backend.db import DevFlowStore
 from backend.entitlements import PLAN_BY_ID, SUBSCRIPTIONS_ENABLED, PlanRestrictionError, get_entitlements, normalize_tier
@@ -242,6 +242,7 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
                     ("GET", ("sync", "status")),
                     ("POST", ("sync", "login")),
                     ("POST", ("sync", "register")),
+                    ("POST", ("sync", "recover")),
                     ("POST", ("sync", "test-server")),
                     ("PUT", ("sync", "default-server")),
                     ("GET", ("vault", "status")),
@@ -350,15 +351,62 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
                         return
                     if method == "POST" and parts == ["sync", "login"]:
                         b = self._read_json()
+                        try:
+                            self._send_json(
+                                sync_manager.login(
+                                    email=b.get("email", ""),
+                                    password=b.get("password", ""),
+                                    mode=b.get("mode", "server"),
+                                    server_url=b.get("server_url", ""),
+                                    sync_folder=b.get("sync_folder", ""),
+                                    device_name=b.get("device_name", ""),
+                                    remember_device=bool(b.get("remember_device", False)),
+                                    totp_code=str(b.get("totp_code", "")),
+                                )
+                            )
+                        except TotpRequiredError as exc:
+                            self._send_json({"error": str(exc), "totp_required": True}, 403)
+                        return
+                    if method == "POST" and parts == ["sync", "recover"]:
+                        b = self._read_json()
                         self._send_json(
-                            sync_manager.login(
+                            sync_manager.recover_account(
                                 email=b.get("email", ""),
-                                password=b.get("password", ""),
+                                recovery_key=b.get("recovery_key", ""),
+                                new_password=b.get("new_password", ""),
                                 mode=b.get("mode", "server"),
                                 server_url=b.get("server_url", ""),
                                 sync_folder=b.get("sync_folder", ""),
                                 device_name=b.get("device_name", ""),
                                 remember_device=bool(b.get("remember_device", False)),
+                            )
+                        )
+                        return
+                    if method == "POST" and parts == ["sync", "change-password"]:
+                        b = self._read_json()
+                        self._send_json(
+                            sync_manager.change_account_password(
+                                str(b.get("current_password") or ""),
+                                str(b.get("new_password") or ""),
+                            )
+                        )
+                        return
+                    if method == "POST" and parts == ["sync", "recovery-kit"]:
+                        self._send_json(sync_manager.generate_recovery_kit())
+                        return
+                    if method == "POST" and parts == ["sync", "2fa", "setup"]:
+                        self._send_json(sync_manager.setup_2fa())
+                        return
+                    if method == "POST" and parts == ["sync", "2fa", "enable"]:
+                        b = self._read_json()
+                        self._send_json(sync_manager.enable_2fa(str(b.get("code") or "")))
+                        return
+                    if method == "POST" and parts == ["sync", "2fa", "disable"]:
+                        b = self._read_json()
+                        self._send_json(
+                            sync_manager.disable_2fa(
+                                totp_code=str(b.get("code") or ""),
+                                password=str(b.get("password") or ""),
                             )
                         )
                         return
@@ -573,11 +621,12 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
                             )
                         )
                         return
-                    if method == "POST" and parts == ["passwords", "import-csv"]:
+                    if method == "POST" and parts in (["passwords", "import-csv"], ["passwords", "import"]):
                         b = self._read_json()
                         created = store.import_passwords_csv(
-                            b.get("csv_text", ""),
+                            b.get("csv_text", b.get("text", "")),
                             b.get("workspace_id", "ws_acme_studio"),
+                            filename=str(b.get("filename") or ""),
                         )
                         self._send_json({"imported": len(created), "passwords": created}, 201)
                         return
@@ -621,6 +670,12 @@ def make_handler(store: DevFlowStore, frontend_dir: Path, sync_manager: Optional
                         return
                     if method == "POST" and len(parts) == 1:
                         self._send_json(store.create_note(self._read_json()), 201)
+                        return
+                    if method == "POST" and parts == ["notes", "import-ssh"]:
+                        b = self._read_json()
+                        ws_id = b.get("workspace_id") or "ws_acme_studio"
+                        ssh_dir = b.get("ssh_dir") or None
+                        self._send_json(store.import_local_ssh_keys(ws_id, ssh_dir))
                         return
                     if method == "POST" and parts == ["notes", "generate-ssh"]:
                         b = self._read_json()

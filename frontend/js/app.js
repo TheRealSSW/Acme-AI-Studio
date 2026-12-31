@@ -3,7 +3,9 @@
 import { api } from "./api.js";
 import {
   closeModal,
+  openAccount2faModal,
   openAccountSyncModal,
+  openChangeAccountPasswordModal,
   openCheckoutModal,
   openCommandPalette,
   openConfirmModal,
@@ -19,6 +21,7 @@ import {
   openPasswordModal,
   openProjectModal,
   openQuickUnlockModal,
+  openRecoveryKitModal,
   openRenameStorageModal,
   openRotateKeyModal,
   openRowModal,
@@ -1147,9 +1150,9 @@ function renderLockScreen() {
 
 function renderAuthGate() {
   const sy = state.data?.sync || {};
-  const mode = state.authMode === "register" ? "register" : "login";
+  const mode = state.authMode === "register" ? "register" : state.authMode === "recover" ? "recover" : "login";
   const backendMode = state.authBackendMode || sy.last_mode || "server";
-  const defaultServer = sy.default_server_url || "http://127.0.0.1:4899";
+  const defaultServer = sy.default_server_url || sy.hosted_server_url || "https://acme-ai-studio-sync.willemsensamuel03.workers.dev";
   const serverVal = state.authServerDraft || sy.last_server_url || defaultServer;
   const folderVal = state.authFolderDraft || sy.last_sync_folder || "";
   const emailVal = state.authEmailDraft || sy.last_email || "";
@@ -1157,6 +1160,7 @@ function renderAuthGate() {
   const detected = sy.detected_folders || [];
   const online = Boolean(sy.backend_online);
   const rememberChecked = Boolean(state.authRememberDraft);
+  const showTotp = mode === "login" && Boolean(state.authTotpRequired);
 
   return `
     <div class="auth-gate-screen">
@@ -1172,9 +1176,9 @@ function renderAuthGate() {
         <div class="auth-status-row">
           <span class="auth-status-pill ${online ? "online" : "offline"}">
             <span class="status-dot ${online ? "active" : "expiring"}"></span>
-            <span>${online ? "Cloud Backend Online" : "Local Backend Auto-Starts on Sign In"}</span>
+            <span>${online ? "Cloud Backend Online" : "Offline — Local Backend Available"}</span>
           </span>
-          <span style="font-size:10.5px;color:var(--text-subtle)">v${esc(state.data?.app_version || "2.4.0")}</span>
+          <span style="font-size:10.5px;color:var(--text-subtle)">v${esc(state.data?.app_version || "3.1.0")}</span>
         </div>
 
         <div class="segmented-group" style="width:100%">
@@ -1198,10 +1202,30 @@ function renderAuthGate() {
           <input id="auth-gate-email" name="email" type="email" class="form-input" placeholder="you@example.com" value="${esc(emailVal)}" autocomplete="username" required />
         </div>
 
-        <div class="form-field full">
-          <label class="form-label">Password</label>
-          <input id="auth-gate-password" name="password" type="password" class="form-input" placeholder="${mode === "register" ? "Minimum 8 characters" : "Enter your password"}" ${mode === "register" ? 'minlength="8"' : ""} autocomplete="${mode === "register" ? "new-password" : "current-password"}" required />
-        </div>
+        ${
+          mode === "recover"
+            ? `<div class="form-field full">
+                <label class="form-label">Emergency Recovery Key</label>
+                <input name="recovery_key" class="form-input" placeholder="ACME-XXXX-XXXX-XXXX-..." required />
+              </div>
+              <div class="form-field full">
+                <label class="form-label">New Password (minimum 8 characters)</label>
+                <input id="auth-gate-password" name="password" type="password" class="form-input" placeholder="Choose a new password" minlength="8" autocomplete="new-password" required />
+              </div>`
+            : `<div class="form-field full">
+                <label class="form-label">Password</label>
+                <input id="auth-gate-password" name="password" type="password" class="form-input" placeholder="${mode === "register" ? "Minimum 8 characters" : "Enter your password"}" ${mode === "register" ? 'minlength="8"' : ""} autocomplete="${mode === "register" ? "new-password" : "current-password"}" value="${esc(state.authPasswordDraft || "")}" required />
+              </div>`
+        }
+
+        ${
+          showTotp
+            ? `<div class="form-field full">
+                <label class="form-label">2FA Authenticator Code (6 digits)</label>
+                <input id="auth-gate-totp" name="totp_code" class="form-input" placeholder="123456" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required />
+              </div>`
+            : ""
+        }
 
         <label class="auth-remember-box">
           <input type="checkbox" name="remember_device" ${rememberChecked ? "checked" : ""} />
@@ -1238,6 +1262,7 @@ function renderAuthGate() {
                     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
                       <button type="button" class="btn btn-secondary btn-sm" data-action="auth-test-server">Test Connection</button>
                       <button type="button" class="btn btn-secondary btn-sm" data-action="auth-save-server">Save as Default</button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-action="auth-use-hosted">Use Cloud</button>
                       <button type="button" class="btn btn-secondary btn-sm" data-action="auth-reset-server">Use Local</button>
                     </div>
                     ${
@@ -1257,7 +1282,21 @@ function renderAuthGate() {
         </details>
 
         <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;padding:10px 14px" ${state.authSubmitting ? "disabled" : ""}>
-          ${state.authSubmitting ? (mode === "register" ? "Creating Account…" : "Signing In…") : mode === "register" ? "Create Account & Sign In" : "Sign In"}
+          ${
+            state.authSubmitting
+              ? (mode === "register" ? "Creating Account…" : mode === "recover" ? "Recovering Vault…" : "Signing In…")
+              : mode === "register"
+              ? "Create Account & Sign In"
+              : mode === "recover"
+              ? "Recover Account & Set Password"
+              : showTotp
+              ? "Verify 2FA & Sign In"
+              : "Sign In"
+          }
+        </button>
+
+        <button type="button" class="btn-link" data-action="set-auth-gate-mode" data-mode="${mode === "recover" ? "login" : "recover"}" style="background:none;border:none;color:var(--indigo-text,#93c5fd);font-size:11.5px;cursor:pointer;padding:2px 0;align-self:center">
+          ${mode === "recover" ? "← Back to Sign In" : "Forgot password? Use Recovery Key"}
         </button>
 
         <div style="font-size:10.5px;color:var(--text-subtle);text-align:center;line-height:1.4">
@@ -1552,7 +1591,8 @@ document.addEventListener("click", async (e) => {
           if (fd.has("sync_folder")) state.authFolderDraft = String(fd.get("sync_folder") || "");
           state.authRememberDraft = Boolean(f.querySelector('[name="remember_device"]')?.checked);
         }
-        state.authMode = actionEl.dataset.mode === "register" ? "register" : "login";
+        state.authMode = actionEl.dataset.mode === "register" ? "register" : actionEl.dataset.mode === "recover" ? "recover" : "login";
+        state.authTotpRequired = false;
         state.authError = "";
         render();
         return;
@@ -1616,13 +1656,28 @@ document.addEventListener("click", async (e) => {
         }
         return;
       }
-      case "auth-reset-server": {
+      case "auth-use-hosted": {
+        const hosted = state.data?.sync?.hosted_server_url || "https://acme-ai-studio-sync.willemsensamuel03.workers.dev";
         try {
-          const sy = await api.syncSetDefaultServer("");
+          const sy = await api.syncSetDefaultServer(hosted);
           if (state.data) state.data.sync = sy;
-          state.authServerDraft = sy.default_server_url;
+          state.authServerDraft = hosted;
           state.authServerProbe = null;
-          toast("Reset to local embedded backend (127.0.0.1:4899)", "success");
+          toast("Switched to hosted Acme Cloud Sync", "success");
+          render();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+        return;
+      }
+      case "auth-reset-server": {
+        const localUrl = state.data?.sync?.local_server_url || "http://127.0.0.1:4899";
+        try {
+          const sy = await api.syncSetDefaultServer(localUrl);
+          if (state.data) state.data.sync = sy;
+          state.authServerDraft = localUrl;
+          state.authServerProbe = null;
+          toast("Switched to local embedded backend (127.0.0.1:4899)", "success");
           render();
         } catch (err) {
           toast(err.message, "error");
@@ -1657,14 +1712,50 @@ document.addEventListener("click", async (e) => {
         }
         return;
       }
-      case "settings-reset-server": {
+      case "settings-use-hosted": {
+        const hosted = state.data?.sync?.hosted_server_url || "https://acme-ai-studio-sync.willemsensamuel03.workers.dev";
         try {
-          const sy = await api.syncSetDefaultServer("");
+          const sy = await api.syncSetDefaultServer(hosted);
           if (state.data) state.data.sync = sy;
-          state.settingsServerDraft = sy.default_server_url;
+          state.settingsServerDraft = hosted;
           state.settingsServerProbe = null;
-          toast("Reset to local embedded backend (127.0.0.1:4899)", "success");
+          toast("Switched to hosted Acme Cloud Sync", "success");
           render();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+        return;
+      }
+      case "settings-reset-server": {
+        const localUrl = state.data?.sync?.local_server_url || "http://127.0.0.1:4899";
+        try {
+          const sy = await api.syncSetDefaultServer(localUrl);
+          if (state.data) state.data.sync = sy;
+          state.settingsServerDraft = localUrl;
+          state.settingsServerProbe = null;
+          toast("Switched to local embedded backend (127.0.0.1:4899)", "success");
+          render();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+        return;
+      }
+      case "open-account-2fa":
+        openAccount2faModal(() => refresh(true));
+        return;
+      case "open-recovery-kit":
+        openRecoveryKitModal(() => refresh(true));
+        return;
+      case "open-change-account-pw":
+        openChangeAccountPasswordModal(() => refresh(true));
+        return;
+      case "import-local-ssh": {
+        try {
+          const res = await api.importLocalSshKeys(state.data?.workspace?.id);
+          if (res.imported > 0) toast(`Imported ${res.imported} SSH key(s) from ~/.ssh${res.skipped ? ` (${res.skipped} already in vault)` : ""}`, "success");
+          else if (res.found > 0) toast(`All ${res.found} SSH key(s) in ~/.ssh are already in your vault`, "info");
+          else toast("No private SSH keys found in ~/.ssh", "warning");
+          await refresh(true);
         } catch (err) {
           toast(err.message, "error");
         }
@@ -3551,12 +3642,16 @@ document.addEventListener("submit", async (e) => {
     e.preventDefault();
     const form = e.target;
     const fd = new FormData(form);
-    const mode = state.authMode === "register" ? "register" : "login";
+    const mode = state.authMode === "register" ? "register" : state.authMode === "recover" ? "recover" : "login";
     const backendMode = state.authBackendMode || state.data?.sync?.last_mode || "server";
     const remember = Boolean(form.querySelector('[name="remember_device"]')?.checked);
+    const passwordVal = String(fd.get("password") || "");
+    const totpVal = String(fd.get("totp_code") || "").trim();
+    const recKeyVal = String(fd.get("recovery_key") || "").trim();
     state.authEmailDraft = String(fd.get("email") || "").trim();
     state.authDisplayDraft = String(fd.get("display_name") || "").trim();
-    state.authServerDraft = String(fd.get("server_url") || state.authServerDraft || state.data?.sync?.default_server_url || "http://127.0.0.1:4899").trim();
+    state.authPasswordDraft = mode === "login" ? passwordVal : "";
+    state.authServerDraft = String(fd.get("server_url") || state.authServerDraft || state.data?.sync?.default_server_url || "https://acme-ai-studio-sync.willemsensamuel03.workers.dev").trim();
     state.authFolderDraft = String(fd.get("sync_folder") || state.authFolderDraft || "").trim();
     state.authRememberDraft = remember;
     state.authError = "";
@@ -3566,22 +3661,29 @@ document.addEventListener("submit", async (e) => {
       const payload = {
         mode: backendMode,
         email: state.authEmailDraft,
-        password: String(fd.get("password") || ""),
+        password: passwordVal,
         display_name: state.authDisplayDraft,
         server_url: state.authServerDraft,
         sync_folder: state.authFolderDraft,
         remember_device: remember,
+        totp_code: totpVal,
       };
       if (mode === "register") await api.syncRegister(payload);
+      else if (mode === "recover") await api.syncRecover({ ...payload, recovery_key: recKeyVal, new_password: passwordVal });
       else await api.syncLogin(payload);
       state.authError = "";
+      state.authPasswordDraft = "";
+      state.authTotpRequired = false;
+      state.authMode = "login";
       state.authSubmitting = false;
-      toast(remember ? "Signed in (this device remembered)" : "Signed in for this session");
+      toast(mode === "recover" ? "Account recovered & vault unlocked!" : remember ? "Signed in (this device remembered)" : "Signed in for this session");
       await refresh(true);
     } catch (err) {
+      if (err.totpRequired) state.authTotpRequired = true;
       state.authError = err.message || "Authentication failed.";
       state.authSubmitting = false;
       render();
+      if (err.totpRequired) setTimeout(() => document.getElementById("auth-gate-totp")?.focus(), 40);
     }
     return;
   }

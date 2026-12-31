@@ -197,6 +197,27 @@ def generate_totp(
     }
 
 
+def verify_totp(secret: str, code: str, interval: int = 30, digits: int = 6, window: int = 1) -> bool:
+    """Verify an RFC 6238 TOTP code in constant time within ±window steps."""
+    clean = re.sub(r"\s+", "", str(code or ""))
+    if not clean.isdigit() or len(clean) != digits or not secret:
+        return False
+    period = max(15, min(120, int(interval or 30)))
+    now = int(time.time())
+    for delta in range(-window, window + 1):
+        try:
+            candidate = generate_totp(secret, interval=period, digits=digits, for_time=now + delta * period)["code"]
+        except ValueError:
+            return False
+        if hmac.compare_digest(candidate, clean):
+            return True
+    return False
+
+
+def generate_totp_secret(n_bytes: int = 20) -> str:
+    return base64.b32encode(secrets.token_bytes(n_bytes)).decode("ascii").rstrip("=")
+
+
 def _pick_col(row_lower: Dict[str, str], keys: tuple[str, ...]) -> str:
     for k in keys:
         val = row_lower.get(k)
@@ -237,6 +258,130 @@ def parse_passwords_csv(csv_text: str) -> List[Dict[str, Any]]:
             "category": category,
         })
     return items
+
+
+def parse_bitwarden_json(raw_text: str) -> List[Dict[str, Any]]:
+    """Parse Bitwarden JSON exports (type 1 login items + folders)."""
+    import json
+
+    data = json.loads((raw_text or "").lstrip("\ufeff"))
+    folder_map = {f.get("id"): f.get("name", "Logins") for f in (data.get("folders") or []) if isinstance(f, dict)}
+    items: List[Dict[str, Any]] = []
+    for entry in (data.get("items") or []):
+        if not isinstance(entry, dict) or entry.get("type", 1) != 1:
+            continue
+        login = entry.get("login") or {}
+        uris = login.get("uris") or []
+        url = ""
+        if uris and isinstance(uris[0], dict):
+            url = str(uris[0].get("uri") or "")
+        title = str(entry.get("name") or "").strip() or extract_domain(url) or str(login.get("username") or "") or "Untitled Login"
+        items.append({
+            "title": title,
+            "website_url": url,
+            "username": str(login.get("username") or ""),
+            "password": str(login.get("password") or ""),
+            "notes": str(entry.get("notes") or ""),
+            "totp_secret": str(login.get("totp") or ""),
+            "category": str(folder_map.get(entry.get("folderId")) or "Logins"),
+        })
+    return items
+
+
+def parse_keepass_xml(raw_text: str) -> List[Dict[str, Any]]:
+    """Parse KeePass 2.x XML exports (<KeePassFile><Root><Group>...<Entry>)."""
+    import xml.etree.ElementTree as ET
+
+    root = ET.fromstring((raw_text or "").lstrip("\ufeff").strip())
+    items: List[Dict[str, Any]] = []
+
+    def walk_group(group_el: Any, group_name: str) -> None:
+        gname_el = group_el.find("Name")
+        cur_cat = (gname_el.text or "").strip() if (gname_el is not None and gname_el.text) else group_name
+        for entry in group_el.findall("Entry"):
+            fields: Dict[str, str] = {}
+            for s_el in entry.findall("String"):
+                k_el = s_el.find("Key")
+                v_el = s_el.find("Value")
+                if k_el is not None and k_el.text:
+                    fields[k_el.text.strip().lower()] = (v_el.text or "") if v_el is not None else ""
+            title = fields.get("title", "").strip()
+            url = fields.get("url", "").strip()
+            username = fields.get("username", "").strip()
+            password = fields.get("password", "")
+            notes = fields.get("notes", "")
+            totp = fields.get("otp") or fields.get("totp") or fields.get("timeotp-secret-base32") or ""
+            if not title and not url and not username and not password:
+                continue
+            items.append({
+                "title": title or extract_domain(url) or username or "Untitled Login",
+                "website_url": url,
+                "username": username,
+                "password": password,
+                "notes": notes,
+                "totp_secret": totp,
+                "category": cur_cat or "Logins",
+            })
+        for child_g in group_el.findall("Group"):
+            walk_group(child_g, cur_cat)
+
+    root_group = root.find(".//Root/Group")
+    if root_group is not None:
+        walk_group(root_group, "Logins")
+    else:
+        walk_group(root, "Logins")
+    return items
+
+
+def parse_passwords_any(raw_text: str, filename: str = "") -> List[Dict[str, Any]]:
+    """Auto-detect and parse Bitwarden JSON, KeePass XML, or generic CSV password exports."""
+    text = (raw_text or "").lstrip("\ufeff").strip()
+    if not text:
+        return []
+    fname = (filename or "").lower()
+    if fname.endswith(".json") or text.startswith("{"):
+        return parse_bitwarden_json(text)
+    if fname.endswith(".xml") or text.startswith("<?xml") or text.startswith("<KeePassFile"):
+        return parse_keepass_xml(text)
+    return parse_passwords_csv(text)
+
+
+def scan_local_ssh_keys(ssh_dir: Optional[str] = None) -> List[Dict[str, str]]:
+    """Discover private SSH keys inside ~/.ssh (or a custom directory)."""
+    from pathlib import Path
+
+    target = Path(ssh_dir) if ssh_dir else (Path.home() / ".ssh")
+    if not target.exists() or not target.is_dir():
+        return []
+    skip_names = {"known_hosts", "known_hosts.old", "authorized_keys", "config", "environment"}
+    found: List[Dict[str, str]] = []
+    for p in sorted(target.iterdir()):
+        if not p.is_file() or p.name.endswith(".pub") or p.name in skip_names:
+            continue
+        try:
+            if p.stat().st_size > 32768:
+                continue
+            content = p.read_text("utf-8", errors="ignore")
+        except OSError:
+            continue
+        if "PRIVATE KEY-----" not in content:
+            continue
+        pub_path = target / f"{p.name}.pub"
+        pub_key = ""
+        if pub_path.exists():
+            try:
+                pub_key = pub_path.read_text("utf-8", errors="ignore").strip()
+            except OSError:
+                pass
+        fp = hashlib.sha256(pub_key.encode("utf-8") if pub_key else content.encode("utf-8")).hexdigest()[:16]
+        found.append({
+            "name": p.name,
+            "title": f"SSH Key: {p.name}",
+            "private_key": content,
+            "public_key": pub_key,
+            "fingerprint": f"SHA256:{fp}",
+        })
+    return found
 
 
 def check_password_breach(password: str, timeout: float = 8.0) -> Dict[str, Any]:

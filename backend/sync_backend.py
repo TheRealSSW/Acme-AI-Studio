@@ -23,6 +23,9 @@ from typing import Any, Dict, Optional, Tuple
 from urllib.parse import unquote, urlparse
 
 
+from backend.passwords import generate_totp_secret, verify_totp
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -57,6 +60,11 @@ class SyncStore:
                     plan_tier TEXT NOT NULL DEFAULT 'Free',
                     auth_salt TEXT NOT NULL,
                     auth_verifier TEXT NOT NULL,
+                    totp_secret TEXT NOT NULL DEFAULT '',
+                    totp_enabled INTEGER NOT NULL DEFAULT 0,
+                    recovery_salt TEXT NOT NULL DEFAULT '',
+                    recovery_verifier TEXT NOT NULL DEFAULT '',
+                    recovery_blob_json TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 );
 
@@ -98,6 +106,17 @@ class SyncStore:
                 );
                 """
             )
+            # Non-destructive column migrations for existing local sync DBs
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+            for col_name, col_def in (
+                ("totp_secret", "TEXT NOT NULL DEFAULT ''"),
+                ("totp_enabled", "INTEGER NOT NULL DEFAULT 0"),
+                ("recovery_salt", "TEXT NOT NULL DEFAULT ''"),
+                ("recovery_verifier", "TEXT NOT NULL DEFAULT ''"),
+                ("recovery_blob_json", "TEXT NOT NULL DEFAULT ''"),
+            ):
+                if col_name not in cols:
+                    conn.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
 
     @staticmethod
     def _token_hash(token: str) -> str:
@@ -134,15 +153,21 @@ class SyncStore:
             "user": {"id": uid, "email": norm, "display_name": display_name or norm.split("@")[0], "plan_tier": "Free"},
         }
 
-    def login(self, email: str, auth_key: str, device_name: str, plat: str) -> Optional[Dict[str, Any]]:
+    def login(self, email: str, auth_key: str, device_name: str, plat: str, totp_code: str = "") -> Tuple[int, Dict[str, Any]]:
         norm = (email or "").strip().lower()
         with self._lock, self._connect() as conn:
             user = conn.execute("SELECT * FROM users WHERE email = ?", (norm,)).fetchone()
             if not user:
-                return None
+                return 401, {"error": "Invalid email or password"}
             _s, expected = hash_auth_key(auth_key or "", user["auth_salt"])
             if not hmac.compare_digest(expected, user["auth_verifier"]):
-                return None
+                return 401, {"error": "Invalid email or password"}
+            if int(user["totp_enabled"] or 0) == 1 and user["totp_secret"]:
+                code = str(totp_code or "").strip()
+                if not code:
+                    return 403, {"error": "Two-factor authentication code required", "totp_required": True}
+                if not verify_totp(user["totp_secret"], code, window=1):
+                    return 401, {"error": "Invalid 2FA authenticator code", "totp_required": True}
             dev_id = f"dev_{secrets.token_hex(6)}"
             token = secrets.token_urlsafe(32)
             now = utc_now()
@@ -151,7 +176,7 @@ class SyncStore:
                 (dev_id, user["id"], device_name or "Device", plat or "", self._token_hash(token), now, now),
             )
             vault = conn.execute("SELECT revision FROM vaults WHERE user_id = ?", (user["id"],)).fetchone()
-        return {
+        return 200, {
             "token": token,
             "device_id": dev_id,
             "revision": int(vault["revision"]) if vault else 0,
@@ -160,6 +185,111 @@ class SyncStore:
                 "email": user["email"],
                 "display_name": user["display_name"],
                 "plan_tier": user["plan_tier"],
+                "totp_enabled": int(user["totp_enabled"] or 0) == 1,
+                "has_recovery_kit": bool(user["recovery_blob_json"]),
+            },
+        }
+
+    def change_password(self, user_id: str, current_auth_key: str, new_auth_key: str) -> Tuple[int, Dict[str, Any]]:
+        if len(current_auth_key or "") < 32 or len(new_auth_key or "") < 32:
+            return 400, {"error": "Invalid current or new auth key"}
+        with self._lock, self._connect() as conn:
+            user = conn.execute("SELECT auth_salt, auth_verifier FROM users WHERE id = ?", (user_id,)).fetchone()
+            if not user:
+                return 404, {"error": "User not found"}
+            _s, expected = hash_auth_key(current_auth_key, user["auth_salt"])
+            if not hmac.compare_digest(expected, user["auth_verifier"]):
+                return 401, {"error": "Current password is incorrect"}
+            new_salt, new_ver = hash_auth_key(new_auth_key)
+            conn.execute(
+                "UPDATE users SET auth_salt = ?, auth_verifier = ?, recovery_salt = '', recovery_verifier = '', recovery_blob_json = '' WHERE id = ?",
+                (new_salt, new_ver, user_id),
+            )
+        return 200, {"ok": True}
+
+    def setup_2fa(self, user_id: str, email: str) -> Dict[str, Any]:
+        from urllib.parse import quote
+
+        secret = generate_totp_secret(20)
+        with self._lock, self._connect() as conn:
+            conn.execute("UPDATE users SET totp_secret = ?, totp_enabled = 0 WHERE id = ?", (secret, user_id))
+        label = quote(f"Acme AI Studio:{email}")
+        uri = f"otpauth://totp/{label}?secret={secret}&issuer={quote('Acme AI Studio')}&algorithm=SHA1&digits=6&period=30"
+        return {"ok": True, "secret": secret, "otpauth_uri": uri}
+
+    def enable_2fa(self, user_id: str, code: str) -> Tuple[int, Dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT totp_secret FROM users WHERE id = ?", (user_id,)).fetchone()
+            if not row or not row["totp_secret"]:
+                return 400, {"error": "Run 2FA setup first"}
+            if not verify_totp(row["totp_secret"], code, window=1):
+                return 400, {"error": "Invalid 6-digit authenticator code"}
+            conn.execute("UPDATE users SET totp_enabled = 1 WHERE id = ?", (user_id,))
+        return 200, {"ok": True, "totp_enabled": True}
+
+    def disable_2fa(self, user_id: str, code: str = "", auth_key: str = "") -> Tuple[int, Dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT totp_secret, totp_enabled, auth_salt, auth_verifier FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+            if not row:
+                return 404, {"error": "User not found"}
+            verified = False
+            if code and row["totp_secret"]:
+                verified = verify_totp(row["totp_secret"], code, window=1)
+            if not verified and auth_key:
+                _s, expected = hash_auth_key(auth_key, row["auth_salt"])
+                verified = hmac.compare_digest(expected, row["auth_verifier"])
+            if not verified and int(row["totp_enabled"] or 0) == 1:
+                return 401, {"error": "Provide a valid 2FA code or your account password to disable 2FA"}
+            conn.execute("UPDATE users SET totp_secret = '', totp_enabled = 0 WHERE id = ?", (user_id,))
+        return 200, {"ok": True, "totp_enabled": False}
+
+    def save_recovery_kit(self, user_id: str, recovery_auth_key: str, recovery_blob_json: str) -> Tuple[int, Dict[str, Any]]:
+        if len(recovery_auth_key or "") < 32 or not recovery_blob_json:
+            return 400, {"error": "Recovery auth key and wrapped blob are required"}
+        salt_hex, verifier_hex = hash_auth_key(recovery_auth_key)
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE users SET recovery_salt = ?, recovery_verifier = ?, recovery_blob_json = ? WHERE id = ?",
+                (salt_hex, verifier_hex, recovery_blob_json, user_id),
+            )
+        return 200, {"ok": True, "has_recovery_kit": True}
+
+    def recover(self, email: str, recovery_auth_key: str, new_auth_key: str, device_name: str, plat: str) -> Tuple[int, Dict[str, Any]]:
+        norm = (email or "").strip().lower()
+        if not norm or "@" not in norm or len(recovery_auth_key or "") < 32 or len(new_auth_key or "") < 32:
+            return 400, {"error": "Valid email, recovery key, and new password are required"}
+        with self._lock, self._connect() as conn:
+            user = conn.execute("SELECT * FROM users WHERE email = ?", (norm,)).fetchone()
+            if not user or not user["recovery_salt"] or not user["recovery_verifier"]:
+                return 401, {"error": "No recovery kit configured for this account"}
+            _s, expected = hash_auth_key(recovery_auth_key, user["recovery_salt"])
+            if not hmac.compare_digest(expected, user["recovery_verifier"]):
+                return 401, {"error": "Invalid email or recovery key"}
+            new_salt, new_ver = hash_auth_key(new_auth_key)
+            dev_id = f"dev_{secrets.token_hex(6)}"
+            token = secrets.token_urlsafe(32)
+            now = utc_now()
+            conn.execute("UPDATE users SET auth_salt = ?, auth_verifier = ? WHERE id = ?", (new_salt, new_ver, user["id"]))
+            conn.execute(
+                "INSERT INTO devices (id, user_id, name, platform, token_hash, last_seen_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (dev_id, user["id"], device_name or "Device", plat or "", self._token_hash(token), now, now),
+            )
+            vault = conn.execute("SELECT revision FROM vaults WHERE user_id = ?", (user["id"],)).fetchone()
+        return 200, {
+            "token": token,
+            "device_id": dev_id,
+            "revision": int(vault["revision"]) if vault else 0,
+            "recovery_blob_json": user["recovery_blob_json"] or "",
+            "user": {
+                "id": user["id"],
+                "email": user["email"],
+                "display_name": user["display_name"],
+                "plan_tier": user["plan_tier"],
+                "totp_enabled": int(user["totp_enabled"] or 0) == 1,
+                "has_recovery_kit": bool(user["recovery_blob_json"]),
             },
         }
 
@@ -171,7 +301,8 @@ class SyncStore:
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 """
-                SELECT d.id AS device_id, d.user_id, d.name AS device_name, u.email, u.display_name, u.plan_tier
+                SELECT d.id AS device_id, d.user_id, d.name AS device_name, u.email, u.display_name, u.plan_tier,
+                       u.totp_enabled, u.recovery_blob_json
                 FROM devices d JOIN users u ON u.id = d.user_id
                 WHERE d.token_hash = ?
                 """,
@@ -339,7 +470,7 @@ def make_handler(store: SyncStore):
             parts = [unquote(p) for p in path.split("/") if p]
             try:
                 if method == "GET" and parts == ["v1", "health"]:
-                    self._send({"ok": True, "service": "acme-sync-server", "zero_knowledge": True})
+                    self._send({"ok": True, "service": "acme-sync-server", "version": "3.1.0", "zero_knowledge": True, "storage": "sqlite"})
                     return
 
                 if method == "POST" and parts == ["v1", "auth", "register"]:
@@ -353,14 +484,21 @@ def make_handler(store: SyncStore):
 
                 if method == "POST" and parts == ["v1", "auth", "login"]:
                     b = self._read_json()
-                    res = store.login(
+                    status, res = store.login(
                         b.get("email", ""), b.get("auth_key", ""),
                         b.get("device_name", ""), b.get("platform", ""),
+                        totp_code=b.get("totp_code", ""),
                     )
-                    if not res:
-                        self._send({"error": "Invalid email or password"}, 401)
-                        return
-                    self._send(res, 200)
+                    self._send(res, status)
+                    return
+
+                if method == "POST" and parts == ["v1", "auth", "recover"]:
+                    b = self._read_json()
+                    status, res = store.recover(
+                        b.get("email", ""), b.get("recovery_auth_key", ""), b.get("new_auth_key", ""),
+                        b.get("device_name", ""), b.get("platform", ""),
+                    )
+                    self._send(res, status)
                     return
 
                 if method == "GET" and len(parts) == 3 and parts[:2] == ["v1", "shares"]:
@@ -411,6 +549,44 @@ def make_handler(store: SyncStore):
                 ctx = store.auth_device(self._bearer())
                 if not ctx:
                     self._send({"error": "Unauthorized or revoked device session"}, 401)
+                    return
+
+                if method == "POST" and parts == ["v1", "auth", "change-password"]:
+                    b = self._read_json()
+                    status, res = store.change_password(
+                        ctx["user_id"],
+                        str(b.get("current_auth_key_hex") or b.get("current_auth_key") or ""),
+                        str(b.get("new_auth_key_hex") or b.get("new_auth_key") or ""),
+                    )
+                    self._send(res, status)
+                    return
+
+                if method == "POST" and parts == ["v1", "auth", "2fa", "setup"]:
+                    self._send(store.setup_2fa(ctx["user_id"], ctx["email"]))
+                    return
+
+                if method == "POST" and parts == ["v1", "auth", "2fa", "enable"]:
+                    b = self._read_json()
+                    status, res = store.enable_2fa(ctx["user_id"], str(b.get("code") or ""))
+                    self._send(res, status)
+                    return
+
+                if method == "POST" and parts == ["v1", "auth", "2fa", "disable"]:
+                    b = self._read_json()
+                    status, res = store.disable_2fa(
+                        ctx["user_id"], str(b.get("code") or ""), str(b.get("auth_key") or ""),
+                    )
+                    self._send(res, status)
+                    return
+
+                if method == "PUT" and parts == ["v1", "auth", "recovery"]:
+                    b = self._read_json()
+                    status, res = store.save_recovery_kit(
+                        ctx["user_id"],
+                        str(b.get("recovery_auth_key") or ""),
+                        str(b.get("recovery_blob_json") or ""),
+                    )
+                    self._send(res, status)
                     return
 
                 if method == "GET" and parts == ["v1", "billing", "plan"]:

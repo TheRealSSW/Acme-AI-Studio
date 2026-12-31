@@ -8,7 +8,7 @@ Persistent chronological record of all major engineering actions, design decisio
 
 - **App Name**: Acme AI Studio (cross-platform API Key, Database, Project & Cloud Storage Workflow Manager)
 - **Target Platforms**: Windows, macOS, Linux (zero-dependency Python 3.9+ backend + optional Electron packager for `.exe` / `.dmg` / `.AppImage` / `.deb`)
-- **Current Version**: `v3.0.1`
+- **Current Version**: `v3.1.0`
 - **Security Model**: Local SQLite database (`data/devflow.db`) with **NIST SP 800-38D AES-256-GCM** encryption (`backend/aes_gcm.py` via OpenSSL `EVP_aes_256_gcm` ctypes + verified pure-Python fallback, format `v2:<nonce12>:<ciphertext>:<tag16>`, AAD domain binding `v2:`) and **OWASP PBKDF2-SHA256 (600,000 iterations)** key wrapping. Full backward-compatibility for legacy `v1:` data + 1-click migration in Settings. HTTP API bound strictly to `127.0.0.1`.
 - **UI Philosophy**: Deeper matte charcoal-obsidian desktop interface (`#0d0f14` canvas) with refined steel-blue accents (`#385282`), no synthetic macOS traffic-lights bar, clean organized page headers, and full runtime customization.
 
@@ -40,6 +40,12 @@ Persistent chronological record of all major engineering actions, design decisio
 ---
 
 ## Chronological Action Log
+
+### `v3.1.0` — 2026-12-31 (Hosted Default Sync, Account 2FA, Recovery Kit, Importers, CI & Screenshots)
+- **Hosted Default Sync (`backend/cloud_sync.py`, `frontend/js/app.js`, `views/secondary.js`)**: Switched default sync server URL to hosted Cloudflare Workers (`https://acme-ai-studio-sync.willemsensamuel03.workers.dev`) with 1-click **Use Cloud** / **Use Local** switching.
+- **Account 2FA (TOTP), Recovery Kit & Change Password (`cloud-sync/cloudflare-worker/`, `backend/sync_backend.py`, `backend/cloud_sync.py`, `backend/server.py`, `frontend/js/components/modals.js`, `app.js`)**: Full WebCrypto/Python RFC 6238 TOTP login protection, offline `ACME-...` Recovery Kit wrapping E2EE sync keys with AES-256-GCM, password change (auto-clearing stale recovery kits), and Login Gate recovery/2FA challenge flows. Remote D1 migrated & Worker deployed (`v3.1.0`).
+- **Broader Importers (`backend/passwords.py`, `backend/db.py`, `backend/server.py`, `frontend/js/components/modals.js`, `views/notes.js`)**: Added Bitwarden `.json`, KeePass 2.x `.xml`, auto-detecting `parse_passwords_any()`, and 1-click `~/.ssh/` private key import.
+- **Automated CI, Tests & Screenshots (`tests/test_suite.py`, `.github/workflows/ci.yml`, `build-release.yml`, `docs/screenshots/`, `README.md`)**: Added 7-test stdlib `unittest` suite, GitHub Actions CI workflow, `latest.yml`/`.blockmap` release artifact rules, and real dark-mode README screenshots.
 
 ### `v3.0.1` — 2026-12-27 (All Features Unlocked & Free — Subscriptions Hidden During Beta)
 - **Feature Flag (`backend/entitlements.py`, `backend/db.py`, `backend/server.py`)**: Added `SUBSCRIPTIONS_ENABLED = False`, unlocking all features and removing all quotas/locks globally. Gated `/api/billing/*` and `PUT /api/entitlements/plan` to return HTTP `404` while hidden; omitted billing payload from `GET /api/bootstrap`.

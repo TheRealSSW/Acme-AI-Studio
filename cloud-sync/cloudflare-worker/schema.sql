@@ -5,6 +5,11 @@ CREATE TABLE IF NOT EXISTS users (
   plan_tier TEXT NOT NULL DEFAULT 'Free',
   auth_salt TEXT NOT NULL,
   auth_verifier TEXT NOT NULL,
+  totp_secret TEXT NOT NULL DEFAULT '',
+  totp_enabled INTEGER NOT NULL DEFAULT 0,
+  recovery_salt TEXT NOT NULL DEFAULT '',
+  recovery_verifier TEXT NOT NULL DEFAULT '',
+  recovery_blob_json TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
 

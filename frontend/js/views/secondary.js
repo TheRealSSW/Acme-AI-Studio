@@ -321,8 +321,10 @@ export function renderSettingsView() {
           const checks = [
             { ok: String(v.algorithm || "").includes("AES-256-GCM") && legacyCount === 0, label: "AES-256-GCM Vault Encryption", meta: legacyCount > 0 ? `${legacyCount} legacy v1` : "All v2 GCM" },
             { ok: true, label: "Forced Login Gate", meta: sy.remember_device ? "Remembered" : "Prompt every launch" },
+            { ok: Boolean(sy.totp_enabled), label: "Account 2FA (TOTP)", meta: sy.totp_enabled ? "Active" : "Recommended" },
+            { ok: Boolean(sy.has_recovery_kit), label: "Emergency Recovery Kit", meta: sy.has_recovery_kit ? "Saved" : "Generate in Sync" },
             { ok: Boolean(v.password_protected), label: "Master Password Lock", meta: v.password_protected ? "Active" : "Optional" },
-            { ok: Boolean(sy.backend_online || sy.mode === "folder"), label: "Cloud Sync Backend", meta: sy.mode === "folder" ? "Cloud Folder" : sy.configured_server_url ? "Custom Worker" : sy.backend_online ? "Local Online" : "Offline" },
+            { ok: Boolean(sy.backend_online || sy.mode === "folder"), label: "Cloud Sync Backend", meta: sy.mode === "folder" ? "Cloud Folder" : sy.configured_server_url ? "Custom Worker" : sy.backend_online ? "Cloud Online" : "Offline" },
             { ok: Boolean(window.acmeDesktop?.updaterCheck), label: "In-App Auto-Updates", meta: window.acmeDesktop?.updaterCheck ? "GitHub Releases" : "Web/Manual" },
           ];
           return `<div class="health-checklist">
@@ -403,12 +405,17 @@ export function renderSettingsView() {
               ? `<div class="project-link-grid">
                   <div class="project-link-row"><span class="project-link-key">Account</span><span class="project-link-val">${esc(sy.email)}</span></div>
                   <div class="project-link-row"><span class="project-link-key">Status</span><span class="project-link-val"><span class="status-cell"><span class="status-dot ${dot}"></span><span>${esc(sy.status)}</span></span></span></div>
+                  <div class="project-link-row"><span class="project-link-key">Account 2FA</span><span class="project-link-val" style="color:${sy.totp_enabled ? "var(--green-text)" : "var(--text-muted)"}">${sy.totp_enabled ? "Enabled (TOTP)" : "Not enabled"}</span></div>
+                  <div class="project-link-row"><span class="project-link-key">Recovery Kit</span><span class="project-link-val" style="color:${sy.has_recovery_kit ? "var(--green-text)" : "var(--text-muted)"}">${sy.has_recovery_kit ? "Saved" : "Not generated"}</span></div>
                   <div class="project-link-row"><span class="project-link-key">Revision</span><span class="project-link-val"><code>#${sy.remote_revision || 0}</code></span></div>
                   <div class="project-link-row"><span class="project-link-key">Last Synced</span><span class="project-link-val">${esc(sy.last_synced_at || "Just now")}</span></div>
                 </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
                   <button type="button" class="btn btn-primary btn-sm" data-action="sync-now">${uiIcon("refresh", 12)} Sync Now</button>
-                  <button type="button" class="btn btn-secondary btn-sm" data-action="open-account-sync">Manage Account &amp; Devices</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-action="open-account-sync">Devices</button>
+                  ${sy.mode === "server" ? `<button type="button" class="btn btn-secondary btn-sm" data-action="open-account-2fa">${sy.totp_enabled ? "Manage 2FA" : "Enable 2FA"}</button>` : ""}
+                  <button type="button" class="btn btn-secondary btn-sm" data-action="open-recovery-kit">Recovery Kit</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-action="open-change-account-pw">Change Password</button>
                 </div>`
               : `<div style="font-size:12px;color:var(--text-muted);line-height:1.45">Sign in with a Cloud Drive Folder (OneDrive, iCloud, Dropbox, Google Drive) or your own HTTPS Sync Server / Cloudflare Worker to sync all keys, PATs, databases, projects, AI chats, and settings automatically.</div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -421,6 +428,7 @@ export function renderSettingsView() {
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               <button type="button" class="btn btn-secondary btn-sm" data-action="settings-test-server">Test Connection</button>
               <button type="button" class="btn btn-primary btn-sm" data-action="settings-save-server">Save as Default</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="settings-use-hosted">Use Default Cloud</button>
               <button type="button" class="btn btn-secondary btn-sm" data-action="settings-reset-server">Use Local</button>
             </div>
             ${

@@ -46,7 +46,14 @@ from backend.updates import APP_VERSION
 
 SYNC_FORMAT = "acme-cloud-sync-v1"
 PBKDF2_ITERATIONS = 310000
-DEFAULT_SYNC_SERVER_URL = os.environ.get("ACME_SYNC_SERVER_URL", "http://127.0.0.1:4899").rstrip("/")
+HOSTED_SYNC_SERVER_URL = "https://acme-ai-studio-sync.willemsensamuel03.workers.dev"
+LOCAL_SYNC_SERVER_URL = "http://127.0.0.1:4899"
+DEFAULT_SYNC_SERVER_URL = os.environ.get("ACME_SYNC_SERVER_URL", HOSTED_SYNC_SERVER_URL).rstrip("/")
+
+
+class TotpRequiredError(ValueError):
+    """Raised when an account has 2FA enabled and needs a valid 6-digit TOTP code."""
+
 
 _EMBEDDED_SYNC_LOCK = threading.Lock()
 _EMBEDDED_SYNC_SERVER: Optional[Any] = None
@@ -604,6 +611,8 @@ class CloudSyncManager:
                     "logged_in": False,
                     "status": "signed_out",
                     "default_server_url": eff_default,
+                    "hosted_server_url": HOSTED_SYNC_SERVER_URL,
+                    "local_server_url": LOCAL_SYNC_SERVER_URL,
                     "configured_server_url": cfg_server,
                     "backend_online": backend_online,
                     "pull_seq": self._pull_seq,
@@ -627,12 +636,16 @@ class CloudSyncManager:
                 "mode": s.get("mode", "server"),
                 "server_url": s.get("server_url", ""),
                 "default_server_url": eff_default,
+                "hosted_server_url": HOSTED_SYNC_SERVER_URL,
+                "local_server_url": LOCAL_SYNC_SERVER_URL,
                 "configured_server_url": cfg_server,
                 "backend_online": backend_online,
                 "sync_folder": s.get("sync_folder", ""),
                 "email": s.get("email", ""),
                 "display_name": s.get("display_name", ""),
                 "plan_tier": s.get("plan_tier", "Free"),
+                "totp_enabled": bool(s.get("totp_enabled", False)),
+                "has_recovery_kit": bool(s.get("has_recovery_kit", False)),
                 "device_id": s.get("device_id", ""),
                 "device_name": s.get("device_name", ""),
                 "remote_revision": int(s.get("remote_revision") or 0),
@@ -812,6 +825,7 @@ class CloudSyncManager:
         sync_folder: str = "",
         device_name: str = "",
         remember_device: bool = False,
+        totp_code: str = "",
     ) -> Dict[str, Any]:
         norm_email = _normalize_email(email)
         if not norm_email or not password:
@@ -870,21 +884,27 @@ class CloudSyncManager:
                         "auth_key": auth_key_hex,
                         "device_name": dev_name,
                         "platform": platform.system(),
+                        "totp_code": (totp_code or "").strip(),
                     },
                 )
             except (urllib.error.URLError, OSError):
                 raise ValueError(f"Could not reach Acme Cloud Backend at {srv}. Make sure the server is running.")
+            if code in (401, 403) and res.get("totp_required"):
+                raise TotpRequiredError(res.get("error") or "Two-factor authentication code required")
             if code != 200:
                 raise ValueError(res.get("error") or f"Sign-in failed (HTTP {code})")
             remote_rev = int(res.get("revision") or 0)
-            cloud_tier = normalize_tier(res.get("user", {}).get("plan_tier") or "Free")
+            user_obj = res.get("user") or {}
+            cloud_tier = normalize_tier(user_obj.get("plan_tier") or "Free")
             session_obj = {
                 "mode": "server",
                 "server_url": srv,
                 "sync_folder": "",
                 "email": norm_email,
-                "display_name": res.get("user", {}).get("display_name") or norm_email.split("@")[0],
+                "display_name": user_obj.get("display_name") or norm_email.split("@")[0],
                 "plan_tier": cloud_tier,
+                "totp_enabled": bool(user_obj.get("totp_enabled", False)),
+                "has_recovery_kit": bool(user_obj.get("has_recovery_kit", False)),
                 "token": res["token"],
                 "device_id": res["device_id"],
                 "device_name": dev_name,
@@ -1223,3 +1243,324 @@ class CloudSyncManager:
             if self._debounce_timer:
                 self._debounce_timer.cancel()
                 self._debounce_timer = None
+
+    # ------------------------------------------------------------------
+    # Account Security: 2FA (TOTP), Change Password & Emergency Recovery Kit
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _format_recovery_key() -> str:
+        raw = secrets.token_hex(16).upper()
+        groups = [raw[i : i + 4] for i in range(0, len(raw), 4)]
+        return "ACME-" + "-".join(groups)
+
+    @staticmethod
+    def _normalize_recovery_key(key: str) -> str:
+        return "".join(ch for ch in (key or "").upper() if ch.isalnum())
+
+    @classmethod
+    def _derive_recovery_auth_key(cls, email: str, recovery_key: str) -> str:
+        norm_rk = cls._normalize_recovery_key(recovery_key)
+        salt = f"acme-rec-auth-v1:{_normalize_email(email)}".encode("utf-8")
+        return hashlib.pbkdf2_hmac("sha256", norm_rk.encode("utf-8"), salt, 100000, dklen=32).hex()
+
+    @classmethod
+    def _derive_recovery_wrap_subkeys(cls, email: str, recovery_key: str) -> Tuple[bytes, bytes]:
+        norm_rk = cls._normalize_recovery_key(recovery_key)
+        salt = f"acme-rec-wrap-v1:{_normalize_email(email)}".encode("utf-8")
+        master = hashlib.pbkdf2_hmac("sha256", norm_rk.encode("utf-8"), salt, 200000, dklen=64)
+        return master[:32], master[32:]
+
+    def setup_2fa(self) -> Dict[str, Any]:
+        with self._lock:
+            s = self._session
+        if not s or s.get("mode") != "server":
+            raise ValueError("Account 2FA requires a connected Acme Cloud Server (Cloudflare Workers or self-hosted).")
+        code, res = _http_json(f"{s['server_url']}/v1/auth/2fa/setup", method="POST", body={}, token=s["token"])
+        if code != 200:
+            raise ValueError(res.get("error") or f"2FA setup failed (HTTP {code})")
+        return res
+
+    def enable_2fa(self, totp_code: str) -> Dict[str, Any]:
+        with self._lock:
+            s = self._session
+        if not s or s.get("mode") != "server":
+            raise ValueError("Account 2FA requires a connected Acme Cloud Server.")
+        code, res = _http_json(
+            f"{s['server_url']}/v1/auth/2fa/enable",
+            method="POST",
+            body={"code": (totp_code or "").strip()},
+            token=s["token"],
+        )
+        if code != 200:
+            raise ValueError(res.get("error") or "Invalid 6-digit authenticator code.")
+        with self._lock:
+            if self._session:
+                self._session["totp_enabled"] = True
+                self._save_session_to_disk()
+        return self.get_status()
+
+    def disable_2fa(self, totp_code: str = "", password: str = "") -> Dict[str, Any]:
+        with self._lock:
+            s = self._session
+        if not s or s.get("mode") != "server":
+            raise ValueError("Account 2FA requires a connected Acme Cloud Server.")
+        auth_key = _derive_auth_key_hex(s["email"], password) if password else ""
+        code, res = _http_json(
+            f"{s['server_url']}/v1/auth/2fa/disable",
+            method="POST",
+            body={"code": (totp_code or "").strip(), "auth_key": auth_key},
+            token=s["token"],
+        )
+        if code != 200:
+            raise ValueError(res.get("error") or "Could not disable 2FA.")
+        with self._lock:
+            if self._session:
+                self._session["totp_enabled"] = False
+                self._save_session_to_disk()
+        return self.get_status()
+
+    def change_account_password(self, current_password: str, new_password: str) -> Dict[str, Any]:
+        if len(new_password or "") < 8:
+            raise ValueError("New password must be at least 8 characters long.")
+        with self._lock:
+            s = self._session
+        if not s:
+            raise ValueError("Sign in first to change your account password.")
+        email = s["email"]
+        cur_auth = _derive_auth_key_hex(email, current_password)
+        new_auth = _derive_auth_key_hex(email, new_password)
+        new_enc, new_mac = _derive_sync_subkeys(email, new_password)
+
+        if s.get("mode") == "server":
+            code, res = _http_json(
+                f"{s['server_url']}/v1/auth/change-password",
+                method="POST",
+                body={"current_auth_key_hex": cur_auth, "new_auth_key_hex": new_auth},
+                token=s["token"],
+            )
+            if code != 200:
+                raise ValueError(res.get("error") or "Current password is incorrect.")
+        else:
+            acc_doc = self._folder_read_account(s["sync_folder"], email)
+            if not acc_doc:
+                raise ValueError("Account metadata not found in sync folder.")
+            _s, expected = _hash_auth_verifier(cur_auth, acc_doc["auth_salt"])
+            if not hmac.compare_digest(expected, acc_doc["auth_verifier"]):
+                raise ValueError("Current password is incorrect.")
+            new_salt, new_ver = _hash_auth_verifier(new_auth)
+            acc_doc["auth_salt"] = new_salt
+            acc_doc["auth_verifier"] = new_ver
+            self._folder_write_account(s["sync_folder"], email, acc_doc)
+
+        with self._lock:
+            self._sync_keys = (new_enc, new_mac)
+            # Clear stale recovery kit status because sync keys changed (user should regenerate a fresh kit)
+            if self._session:
+                self._session["has_recovery_kit"] = False
+            self._save_session_to_disk()
+        self.push_now()
+        return self.get_status()
+
+    def generate_recovery_kit(self) -> Dict[str, Any]:
+        with self._lock:
+            s = self._session
+        if not s:
+            raise ValueError("Sign in first to generate an Emergency Recovery Kit.")
+        if not self._try_decrypt_sync_keys() or self._sync_keys is None:
+            raise VaultLockedError("Unlock your local vault to generate a Recovery Kit.")
+        email = s["email"]
+        recovery_key = self._format_recovery_key()
+        rec_auth_key = self._derive_recovery_auth_key(email, recovery_key)
+        wrap_enc, wrap_mac = self._derive_recovery_wrap_subkeys(email, recovery_key)
+        raw_keys = (
+            base64.b64encode(self._sync_keys[0]).decode("ascii")
+            + ":"
+            + base64.b64encode(self._sync_keys[1]).decode("ascii")
+        ).encode("utf-8")
+        wrapped_token = _encrypt_bytes_with_subkeys(raw_keys, wrap_enc, wrap_mac, version="v2")
+        created_at = _utc_now_iso()
+        blob_json = json.dumps({"format": "acme-recovery-v1", "wrapped_sync_keys": wrapped_token, "created_at": created_at})
+
+        if s.get("mode") == "server":
+            code, res = _http_json(
+                f"{s['server_url']}/v1/auth/recovery",
+                method="PUT",
+                body={"recovery_auth_key": rec_auth_key, "recovery_blob_json": blob_json},
+                token=s["token"],
+            )
+            if code != 200:
+                raise ValueError(res.get("error") or "Failed to save recovery kit to sync backend.")
+        else:
+            acc_doc = self._folder_read_account(s["sync_folder"], email)
+            if not acc_doc:
+                raise ValueError("Account metadata not found in sync folder.")
+            salt_hex, ver_hex = _hash_auth_verifier(rec_auth_key)
+            acc_doc["recovery_salt"] = salt_hex
+            acc_doc["recovery_verifier"] = ver_hex
+            acc_doc["recovery_blob_json"] = blob_json
+            self._folder_write_account(s["sync_folder"], email, acc_doc)
+
+        with self._lock:
+            if self._session:
+                self._session["has_recovery_kit"] = True
+                self._save_session_to_disk()
+
+        server_info = s.get("server_url") if s.get("mode") == "server" else f"Folder: {s.get('sync_folder')}"
+        kit_text = (
+            "========================================================\n"
+            "  ACME AI STUDIO — EMERGENCY RECOVERY KIT\n"
+            "========================================================\n"
+            f"Account Email : {email}\n"
+            f"Sync Backend  : {server_info}\n"
+            f"Generated At  : {created_at}\n"
+            "--------------------------------------------------------\n"
+            f"Recovery Key  : {recovery_key}\n"
+            "--------------------------------------------------------\n"
+            "Store this file offline (printed or in a safe place).\n"
+            "If you forget your account password, use 'Forgot password?\n"
+            "Use Recovery Key' on the Sign In screen to regain access\n"
+            "to your zero-knowledge encrypted cloud vault.\n"
+        )
+        return {
+            "ok": True,
+            "email": email,
+            "recovery_key": recovery_key,
+            "created_at": created_at,
+            "kit_text": kit_text,
+            "status": self.get_status(),
+        }
+
+    def recover_account(
+        self,
+        email: str,
+        recovery_key: str,
+        new_password: str,
+        mode: str = "server",
+        server_url: str = "",
+        sync_folder: str = "",
+        device_name: str = "",
+        remember_device: bool = False,
+    ) -> Dict[str, Any]:
+        norm_email = _normalize_email(email)
+        if not norm_email or "@" not in norm_email:
+            raise ValueError("Enter a valid account email.")
+        if not (recovery_key or "").strip():
+            raise ValueError("Enter your Emergency Recovery Key (ACME-...).")
+        if len(new_password or "") < 8:
+            raise ValueError("New password must be at least 8 characters long.")
+        mode_clean = "folder" if str(mode).lower() == "folder" else "server"
+        dev_name = (device_name or "").strip() or _default_device_name()
+
+        rec_auth_key = self._derive_recovery_auth_key(norm_email, recovery_key)
+        wrap_enc, wrap_mac = self._derive_recovery_wrap_subkeys(norm_email, recovery_key)
+        new_auth_key = _derive_auth_key_hex(norm_email, new_password)
+        new_enc, new_mac = _derive_sync_subkeys(norm_email, new_password)
+
+        if mode_clean == "folder":
+            folder = (sync_folder or "").strip()
+            if not folder:
+                raise ValueError("Choose the cloud-synced folder holding your account.")
+            acc_doc = self._folder_read_account(folder, norm_email)
+            if not acc_doc or not acc_doc.get("recovery_salt") or not acc_doc.get("recovery_verifier"):
+                raise ValueError("No recovery kit configured for this account.")
+            _s, expected = _hash_auth_verifier(rec_auth_key, acc_doc["recovery_salt"])
+            if not hmac.compare_digest(expected, acc_doc["recovery_verifier"]):
+                raise ValueError("Invalid email or recovery key.")
+            blob_json = acc_doc.get("recovery_blob_json") or ""
+            new_salt, new_ver = _hash_auth_verifier(new_auth_key)
+            dev_id = f"dev_{secrets.token_hex(6)}"
+            now = _utc_now_iso()
+            acc_doc["auth_salt"] = new_salt
+            acc_doc["auth_verifier"] = new_ver
+            devices = acc_doc.get("devices") or []
+            devices.append({"id": dev_id, "name": dev_name, "platform": platform.system(), "last_seen_at": now})
+            acc_doc["devices"] = devices
+            self._folder_write_account(folder, norm_email, acc_doc)
+            vault_doc = self._folder_read_vault(folder, norm_email)
+            remote_rev = int((vault_doc or {}).get("revision") or 0)
+            session_obj = {
+                "mode": "folder",
+                "server_url": "",
+                "sync_folder": str(Path(folder).resolve()),
+                "email": norm_email,
+                "display_name": acc_doc.get("display_name") or norm_email.split("@")[0],
+                "plan_tier": normalize_tier(acc_doc.get("plan_tier") or "Free"),
+                "totp_enabled": False,
+                "has_recovery_kit": bool(blob_json),
+                "token": "local-folder",
+                "device_id": dev_id,
+                "device_name": dev_name,
+                "remote_revision": 0,
+                "last_synced_at": "",
+                "auto_sync": True,
+                "remember_device": bool(remember_device),
+            }
+        else:
+            srv = (server_url or "").strip().rstrip("/") or self.get_effective_default_server_url()
+            if not srv.startswith(("http://", "https://")):
+                raise ValueError("Enter a valid Sync Server URL starting with http:// or https://")
+            ensure_local_sync_backend(Path(self.store.data_dir), srv)
+            code, res = _http_json(
+                f"{srv}/v1/auth/recover",
+                method="POST",
+                body={
+                    "email": norm_email,
+                    "recovery_auth_key": rec_auth_key,
+                    "new_auth_key": new_auth_key,
+                    "device_name": dev_name,
+                    "platform": platform.system(),
+                },
+            )
+            if code != 200:
+                raise ValueError(res.get("error") or f"Recovery failed (HTTP {code})")
+            blob_json = res.get("recovery_blob_json") or ""
+            remote_rev = int(res.get("revision") or 0)
+            user_obj = res.get("user") or {}
+            session_obj = {
+                "mode": "server",
+                "server_url": srv,
+                "sync_folder": "",
+                "email": norm_email,
+                "display_name": user_obj.get("display_name") or norm_email.split("@")[0],
+                "plan_tier": normalize_tier(user_obj.get("plan_tier") or "Free"),
+                "totp_enabled": bool(user_obj.get("totp_enabled", False)),
+                "has_recovery_kit": bool(user_obj.get("has_recovery_kit", False)),
+                "token": res["token"],
+                "device_id": res["device_id"],
+                "device_name": dev_name,
+                "remote_revision": 0,
+                "last_synced_at": "",
+                "auto_sync": True,
+                "remember_device": bool(remember_device),
+            }
+
+        old_sync_keys = None
+        if blob_json:
+            blob = json.loads(blob_json)
+            raw_keys = _decrypt_bytes_with_subkeys(
+                str(blob.get("wrapped_sync_keys") or ""),
+                wrap_enc,
+                wrap_mac,
+                version=None,
+                err_msg="Recovery key could not decrypt your vault backup.",
+            ).decode("utf-8")
+            p0, p1 = raw_keys.split(":", 1)
+            old_sync_keys = (base64.b64decode(p0), base64.b64decode(p1))
+
+        with self._lock:
+            self._session = session_obj
+            self._sync_keys = old_sync_keys or (new_enc, new_mac)
+            self._last_error = ""
+            self._save_session_to_disk()
+
+        if remote_rev > 0 and old_sync_keys is not None:
+            local_has_data = self.store.has_user_data()
+            self.pull_now(mode="merge" if local_has_data else "replace")
+        with self._lock:
+            self._sync_keys = (new_enc, new_mac)
+            # Clear stale recovery kit status because sync keys changed (user should regenerate a fresh kit)
+            if self._session:
+                self._session["has_recovery_kit"] = False
+            self._save_session_to_disk()
+        self.push_now()
+        return self.get_status()

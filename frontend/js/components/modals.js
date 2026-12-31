@@ -2323,19 +2323,20 @@ export function openPasswordGeneratorModal() {
 }
 
 export function openImportPasswordsCsvModal(onSaved) {
+  let loadedFilename = "";
   mountModal({
-    title: "Import Passwords from CSV",
+    title: "Import Passwords (CSV, Bitwarden JSON, KeePass XML)",
     wide: true,
     bodyHtml: `
       <div style="font-size:12px;color:var(--text-muted);line-height:1.45;margin-bottom:10px">
-        Supports exports from <strong>Google Chrome, Bitwarden, 1Password, Edge, Firefox</strong>, or any CSV with <code>name,url,username,password,category,totp,notes</code> columns. Everything is encrypted locally on import.
+        Supports exports from <strong>Google Chrome, 1Password, Edge, Firefox (CSV)</strong>, <strong>Bitwarden (JSON)</strong>, and <strong>KeePass 2.x (XML)</strong>. Everything is encrypted locally with AES-256-GCM on import.
       </div>
       <div class="form-field" style="margin-bottom:10px">
-        <label class="form-label">Load CSV File (optional)</label>
-        <input id="pw-csv-file" type="file" accept=".csv,text/csv" class="form-input" style="padding:6px" />
+        <label class="form-label">Load Export File (.csv, .json, .xml)</label>
+        <input id="pw-csv-file" type="file" accept=".csv,.json,.xml,text/csv,application/json,text/xml" class="form-input" style="padding:6px" />
       </div>
       <div class="form-field">
-        <label class="form-label">Or paste CSV content directly</label>
+        <label class="form-label">Or paste CSV / Bitwarden JSON / KeePass XML content directly</label>
         <textarea id="pw-csv-text" class="form-textarea" style="min-height:140px;font-family:var(--font-mono)" placeholder="name,url,username,password&#10;GitHub,https://github.com,you@example.com,MyStrongPass123!"></textarea>
       </div>
     `,
@@ -2348,13 +2349,14 @@ export function openImportPasswordsCsvModal(onSaved) {
       document.getElementById("pw-csv-file")?.addEventListener("change", async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
+        loadedFilename = file.name || "";
         document.getElementById("pw-csv-text").value = await file.text();
       });
       document.getElementById("pw-imp-submit")?.addEventListener("click", async () => {
         const text = document.getElementById("pw-csv-text")?.value || "";
-        if (!text.trim()) return toast("Select a CSV file or paste CSV lines first", "warning");
+        if (!text.trim()) return toast("Select a file or paste export content first", "warning");
         try {
-          const res = await api.importPasswordsCsv(text, state.data.workspace.id);
+          const res = await api.importPasswordsCsv(text, state.data.workspace.id, loadedFilename);
           toast(`Imported & encrypted ${res.imported} password(s)`);
           closeModal();
           if (onSaved) await onSaved();
@@ -2362,6 +2364,235 @@ export function openImportPasswordsCsvModal(onSaved) {
           toast(err.message, "error");
         }
       });
+    },
+  });
+}
+
+export function openAccount2faModal(onDone) {
+  const sy = state.data?.sync || {};
+  const enabled = Boolean(sy.totp_enabled);
+  let secret = "";
+  let otpauthUri = "";
+
+  const renderBody = () => {
+    if (enabled) {
+      mountModal({
+        title: "Account Two-Factor Authentication (2FA)",
+        bodyHtml: `
+          <div class="probe-status-pill ok" style="margin-bottom:12px">✓ Account 2FA is active — sign-in requires a 6-digit authenticator code.</div>
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px">To disable 2FA, verify with either a current 6-digit authenticator code or your account password.</div>
+          <form id="acc-2fa-disable-form" style="display:flex;flex-direction:column;gap:10px">
+            <div class="form-field">
+              <label class="form-label">6-Digit Authenticator Code (optional if using password)</label>
+              <input name="code" class="form-input" placeholder="123456" inputmode="numeric" maxlength="6" />
+            </div>
+            <div class="form-field">
+              <label class="form-label">Or Account Password</label>
+              <input name="password" type="password" class="form-input" placeholder="Account password" />
+            </div>
+            <button type="submit" style="display:none"></button>
+          </form>
+        `,
+        footerHtml: `
+          <button class="btn btn-secondary" id="acc-2fa-close">Close</button>
+          <button class="btn btn-danger" id="acc-2fa-disable-btn">Disable 2FA</button>
+        `,
+        onMount: () => {
+          document.getElementById("acc-2fa-close")?.addEventListener("click", closeModal);
+          const submit = async () => {
+            const f = document.getElementById("acc-2fa-disable-form");
+            const fd = new FormData(f);
+            try {
+              const res = await api.syncDisable2fa(String(fd.get("code") || ""), String(fd.get("password") || ""));
+              if (state.data) state.data.sync = res;
+              toast("Account 2FA disabled", "warning");
+              closeModal();
+              if (onDone) await onDone();
+            } catch (err) {
+              toast(err.message, "error");
+            }
+          };
+          document.getElementById("acc-2fa-disable-btn")?.addEventListener("click", submit);
+          document.getElementById("acc-2fa-disable-form")?.addEventListener("submit", (e) => { e.preventDefault(); submit(); });
+        },
+      });
+      return;
+    }
+
+    mountModal({
+      title: "Enable Account 2FA (TOTP)",
+      bodyHtml: secret
+        ? `
+          <div style="font-size:12px;color:var(--text-muted);line-height:1.45;margin-bottom:10px">
+            Add this secret to <strong>Google Authenticator, Authy, 1Password, or Bitwarden</strong>, then enter the 6-digit code to activate 2FA on your account sign-in.
+          </div>
+          <div class="vault-pw-box" style="margin-bottom:10px;display:flex;flex-direction:column;gap:6px">
+            <div class="form-label" style="margin:0">Manual Setup Key (Base32)</div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <code style="flex:1;font-size:13px;letter-spacing:0.08em;word-break:break-all">${esc(secret)}</code>
+              <button type="button" class="btn btn-secondary btn-sm" id="acc-2fa-copy-secret">Copy</button>
+            </div>
+            <div style="font-size:10.5px;color:var(--text-subtle);word-break:break-all">${esc(otpauthUri)}</div>
+          </div>
+          <form id="acc-2fa-enable-form" class="form-field">
+            <label class="form-label">Verification Code (6 digits)</label>
+            <input id="acc-2fa-code" name="code" class="form-input" placeholder="123456" inputmode="numeric" maxlength="6" required />
+          </form>
+        `
+        : `<div style="font-size:12px;color:var(--text-muted)">Generating authenticator secret…</div>`,
+      footerHtml: `
+        <button class="btn btn-secondary" id="acc-2fa-close">Cancel</button>
+        ${secret ? `<button class="btn btn-primary" id="acc-2fa-enable-btn">Verify &amp; Enable 2FA</button>` : ""}
+      `,
+      onMount: () => {
+        document.getElementById("acc-2fa-close")?.addEventListener("click", closeModal);
+        document.getElementById("acc-2fa-copy-secret")?.addEventListener("click", () => copyToClipboard(secret, "2FA secret copied"));
+        const submit = async () => {
+          const code = document.getElementById("acc-2fa-code")?.value || "";
+          try {
+            const res = await api.syncEnable2fa(code);
+            if (state.data) state.data.sync = res;
+            toast("Account 2FA enabled!", "success");
+            closeModal();
+            if (onDone) await onDone();
+          } catch (err) {
+            toast(err.message, "error");
+          }
+        };
+        document.getElementById("acc-2fa-enable-btn")?.addEventListener("click", submit);
+        document.getElementById("acc-2fa-enable-form")?.addEventListener("submit", (e) => { e.preventDefault(); submit(); });
+      },
+    });
+  };
+
+  renderBody();
+  if (!enabled) {
+    api.syncSetup2fa()
+      .then((res) => {
+        secret = res.secret || "";
+        otpauthUri = res.otpauth_uri || "";
+        renderBody();
+      })
+      .catch((err) => {
+        toast(err.message, "error");
+        closeModal();
+      });
+  }
+}
+
+export function openRecoveryKitModal(onDone) {
+  let kit = null;
+  const draw = () => {
+    mountModal({
+      title: "Emergency Recovery Kit",
+      wide: true,
+      bodyHtml: kit
+        ? `
+          <div class="probe-status-pill ok" style="margin-bottom:10px">✓ Recovery Kit saved to your sync backend — store this key offline!</div>
+          <div style="font-size:12px;color:var(--text-muted);line-height:1.45;margin-bottom:10px">
+            Because Acme AI Studio uses zero-knowledge encryption, nobody can reset your password without this key. Save or print it somewhere safe.
+          </div>
+          <div class="vault-pw-box" style="margin-bottom:10px">
+            <div class="form-label" style="margin:0 0 4px">Emergency Recovery Key</div>
+            <code style="font-size:13.5px;letter-spacing:0.06em;word-break:break-all;color:#a7f3d0">${esc(kit.recovery_key)}</code>
+          </div>
+          <pre style="margin:0;padding:10px 12px;border-radius:8px;background:rgba(0,0,0,0.35);border:1px solid var(--border-subtle);font-size:11px;overflow-x:auto;color:#cfd7e6">${esc(kit.kit_text)}</pre>
+        `
+        : `<div style="font-size:12.5px;color:var(--text-muted);line-height:1.5">
+            Generate a cryptographic Emergency Recovery Kit that wraps your zero-knowledge E2EE vault key under a unique <code>ACME-...</code> recovery key.
+            If you ever forget your account password, you can recover your entire cloud vault from the Sign In screen.
+            <div style="margin-top:8px;color:var(--amber-text,#fcd34d);font-size:11.5px">Generating a new kit replaces any previous recovery key.</div>
+          </div>`,
+      footerHtml: kit
+        ? `
+          <button class="btn btn-secondary" id="rk-copy">Copy Recovery Key</button>
+          <button class="btn btn-primary" id="rk-download">${uiIcon("download", 12)} Download .txt Kit</button>
+          <button class="btn btn-secondary" id="rk-done">Done</button>
+        `
+        : `
+          <button class="btn btn-secondary" id="rk-cancel">Cancel</button>
+          <button class="btn btn-primary" id="rk-gen">Generate Recovery Kit</button>
+        `,
+      onMount: () => {
+        document.getElementById("rk-cancel")?.addEventListener("click", closeModal);
+        document.getElementById("rk-done")?.addEventListener("click", async () => {
+          closeModal();
+          if (onDone) await onDone();
+        });
+        document.getElementById("rk-copy")?.addEventListener("click", () => copyToClipboard(kit.recovery_key, "Recovery key copied"));
+        document.getElementById("rk-download")?.addEventListener("click", () => downloadText("acme-recovery-kit.txt", kit.kit_text, "text/plain"));
+        document.getElementById("rk-gen")?.addEventListener("click", async (e) => {
+          e.target.disabled = true;
+          e.target.textContent = "Generating…";
+          try {
+            kit = await api.syncGenerateRecoveryKit();
+            if (state.data && kit.status) state.data.sync = kit.status;
+            toast("Emergency Recovery Kit generated!", "success");
+            draw();
+          } catch (err) {
+            toast(err.message, "error");
+            e.target.disabled = false;
+            e.target.textContent = "Generate Recovery Kit";
+          }
+        });
+      },
+    });
+  };
+  draw();
+}
+
+export function openChangeAccountPasswordModal(onDone) {
+  mountModal({
+    title: "Change Account Password",
+    bodyHtml: `
+      <div style="font-size:12px;color:var(--text-muted);margin-bottom:12px">
+        Re-keys your account verifier and re-encrypts your cloud vault snapshot with AES-256-GCM under your new password.
+      </div>
+      <form id="chg-acc-pw-form" style="display:flex;flex-direction:column;gap:10px">
+        <div class="form-field">
+          <label class="form-label">Current Password</label>
+          <input name="current_password" type="password" class="form-input" required />
+        </div>
+        <div class="form-field">
+          <label class="form-label">New Password (minimum 8 characters)</label>
+          <input name="new_password" type="password" class="form-input" minlength="8" required />
+        </div>
+        <div class="form-field">
+          <label class="form-label">Confirm New Password</label>
+          <input name="confirm_password" type="password" class="form-input" minlength="8" required />
+        </div>
+        <button type="submit" style="display:none"></button>
+      </form>
+    `,
+    footerHtml: `
+      <button class="btn btn-secondary" id="cap-cancel">Cancel</button>
+      <button class="btn btn-primary" id="cap-submit">Update Password</button>
+    `,
+    onMount: () => {
+      document.getElementById("cap-cancel")?.addEventListener("click", closeModal);
+      const submit = async () => {
+        const f = document.getElementById("chg-acc-pw-form");
+        if (!f || !f.reportValidity()) return;
+        const fd = new FormData(f);
+        const cur = String(fd.get("current_password") || "");
+        const nw = String(fd.get("new_password") || "");
+        const cf = String(fd.get("confirm_password") || "");
+        if (nw !== cf) return toast("New passwords do not match", "error");
+        const btn = document.getElementById("cap-submit");
+        if (btn) { btn.disabled = true; btn.textContent = "Re-encrypting…"; }
+        try {
+          const res = await api.syncChangePassword(cur, nw);
+          if (state.data) state.data.sync = res;
+          toast("Account password updated & vault re-encrypted!", "success");
+          closeModal();
+          if (onDone) await onDone();
+        } catch (err) {
+          toast(err.message, "error");
+          if (btn) { btn.disabled = false; btn.textContent = "Update Password"; }
+        }
+      };
+      document.getElementById("cap-submit")?.addEventListener("click", submit);
+      document.getElementById("chg-acc-pw-form")?.addEventListener("submit", (e) => { e.preventDefault(); submit(); });
     },
   });
 }

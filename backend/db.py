@@ -36,7 +36,9 @@ from backend.passwords import (
     evaluate_password_strength,
     extract_domain,
     generate_totp,
+    parse_passwords_any,
     parse_passwords_csv,
+    scan_local_ssh_keys,
 )
 from backend.security_tools import audit_vault_hygiene, generate_code_snippets, key_entropy_score
 from backend.updates import APP_VERSION, get_update_info
@@ -3921,11 +3923,13 @@ class DevFlowStore:
         res["title"] = row["title"]
         return res
 
-    def import_passwords_csv(self, csv_text: str, workspace_id: str = "ws_acme_studio") -> List[Dict[str, Any]]:
-        parsed = parse_passwords_csv(csv_text)
+    def import_passwords_csv(
+        self, csv_text: str, workspace_id: str = "ws_acme_studio", filename: str = ""
+    ) -> List[Dict[str, Any]]:
+        parsed = parse_passwords_any(csv_text, filename=filename)
         created = []
         for item in parsed:
-            # Skip invalid TOTP silently during bulk CSV import rather than aborting the whole batch
+            # Skip invalid TOTP silently during bulk import rather than aborting the whole batch
             if item.get("totp_secret"):
                 try:
                     generate_totp(item["totp_secret"])
@@ -4192,6 +4196,32 @@ class DevFlowStore:
                 if len(parts) >= 2:
                     fp = parts[1]
             return {"private_key": priv_key, "public_key": pub_key, "fingerprint": fp}
+
+    def import_local_ssh_keys(
+        self, workspace_id: str = "ws_acme_studio", ssh_dir: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Scan ~/.ssh (or ssh_dir) and import discovered private keys into secure_notes."""
+        found = scan_local_ssh_keys(ssh_dir)
+        existing = self.list_notes(workspace_id)
+        existing_titles = {n["title"] for n in existing}
+        existing_pubs = {n["public_key"] for n in existing if n.get("public_key")}
+        imported: List[Dict[str, Any]] = []
+        skipped = 0
+        for item in found:
+            if item["title"] in existing_titles or (item["public_key"] and item["public_key"] in existing_pubs):
+                skipped += 1
+                continue
+            created = self.create_note({
+                "workspace_id": workspace_id,
+                "title": item["title"],
+                "note_type": "ssh_key",
+                "content": item["private_key"],
+                "public_key": item["public_key"],
+                "fingerprint": item["fingerprint"],
+                "tags": ["ssh", "imported"],
+            })
+            imported.append(created)
+        return {"imported": len(imported), "skipped": skipped, "found": len(found), "items": imported}
 
     # ------------------------------------------------------------------
     # Browser Extension Pairing Token

@@ -5,9 +5,27 @@ from __future__ import annotations
 from typing import Any, Dict, List, Tuple
 
 
-APP_VERSION = "3.0.1"
+APP_VERSION = "3.1.0"
 
 RELEASES: List[Dict[str, Any]] = [
+    {
+        "version": "3.1.0",
+        "date": "2026-12-31",
+        "title": "Hosted Default Sync, Account 2FA, Recovery Kit, Broad Importers & CI",
+        "summary": (
+            "Acme AI Studio v3.1.0 makes cross-device sync instant out of the box using the hosted "
+            "Cloudflare Workers + D1 backend, adds optional TOTP 2FA on account sign-in, an offline "
+            "Emergency Recovery Kit & Change Password flow, Bitwarden JSON / KeePass XML / ~/.ssh "
+            "importers, automated GitHub CI tests, and real UI screenshots in the README."
+        ),
+        "changes": [
+            {"type": "new", "text": "Hosted Zero-Knowledge Cloud Sync by Default: new installs connect straight to the Cloudflare Workers + D1 backend with 1-click switching to self-hosted, local (127.0.0.1:4899), or Cloud Drive Folder sync."},
+            {"type": "new", "text": "Account Two-Factor Authentication (2FA / TOTP): protect your Acme AI Studio login itself with Google Authenticator, Authy, 1Password, or Bitwarden."},
+            {"type": "new", "text": "Emergency Recovery Kit & Change Account Password: download a printable offline ACME-... recovery key that safely unwraps your E2EE vault if you forget your password, plus in-app password rotation."},
+            {"type": "new", "text": "Broader One-Click Importers: import Bitwarden (.json), KeePass 2.x (.xml), Chrome/1Password/Edge/Firefox (.csv), and existing private keys from ~/.ssh."},
+            {"type": "improved", "text": "Automated CI Tests & README Screenshots: added stdlib unittest suite + GitHub Actions CI workflow and real dark-mode product screenshots."},
+        ],
+    },
     {
         "version": "3.0.1",
         "date": "2026-12-27",

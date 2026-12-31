@@ -2,7 +2,7 @@
 
 **Your encrypted cross-platform desktop hub for API keys, PATs, passwords, 2FA, SSH keys, databases, projects, workflows, and AI — built for Windows, macOS, and Linux.**
 
-![Version](https://img.shields.io/badge/version-v3.0.1-4f7cff?style=flat-square)
+![Version](https://img.shields.io/badge/version-v3.1.0-4f7cff?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-385282?style=flat-square)
 ![Encryption](https://img.shields.io/badge/security-AES--256--GCM%20%7C%20E2EE-10b981?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)
@@ -13,7 +13,23 @@
 
 Developers juggle secrets across `.env` files, browser tabs, password managers, sticky notes, and terminal configs. **Acme AI Studio** brings everything into one fast, local-first, obsidian desktop app — **zero Python or Homebrew required** for end users, with optional zero-knowledge cross-device sync and a companion browser extension.
 
-## Key Features (`v3.0.1`)
+## Screenshots
+
+| Home Dashboard | API Keys & PAT Vault |
+| :---: | :---: |
+| ![Home Dashboard](docs/screenshots/home-dashboard.png) | ![API Keys & PAT Vault](docs/screenshots/api-keys.png) |
+
+| Obsidian IDE File Editor | Forced Login Gate & Recovery |
+| :---: | :---: |
+| ![Obsidian IDE File Editor](docs/screenshots/file-editor.png) | ![Login Gate](docs/screenshots/login-gate.png) |
+
+---
+
+## Key Features (`v3.1.0`)
+
+- **Instant Zero-Knowledge Cloud Sync (Hosted Default)** — Connects out of the box to the hosted **Cloudflare Workers + D1** sync backend (AES-256-GCM envelopes) with 1-click switching to self-hosted, local (`127.0.0.1:4899`), or a **Cloud Drive Folder** (OneDrive, iCloud, Dropbox, Google Drive).
+- **Account 2FA (TOTP), Emergency Recovery Kit & Change Password** — Protect your account sign-in with an authenticator app, generate an offline printable `ACME-...` recovery kit to rescue forgotten passwords safely, and rotate your account password anytime.
+- **Broader One-Click Importers** — Import logins from **Bitwarden (`.json`)**, **KeePass 2.x (`.xml`)**, and **Chrome / 1Password / Edge / Firefox (`.csv`)**, plus import existing private keys directly from **`~/.ssh/`**.
 
 - **Audited AES-256-GCM Cryptography** — All vault secrets and cloud sync envelopes use **NIST SP 800-38D AES-256-GCM** (OpenSSL EVP with verified pure-Python fallback, 128-bit auth tag, AAD binding) + **PBKDF2-SHA256 (600,000 iterations)**. Backward-compatible with `v1:` data with 1-click in-app upgrade.
 - **In-App Auto-Updater (GitHub Releases)** — Native `electron-updater` checks on launch and from Settings/Tray, displays a live download progress bar and **Restart & Install** pill, and falls back gracefully to direct GitHub Releases download on unsigned macOS/Linux builds.
@@ -37,13 +53,13 @@ Developers juggle secrets across `.env` files, browser tabs, password managers, 
 Grab the latest installers from **[GitHub Releases](https://github.com/TheRealSSW/Acme-AI-Studio/releases/latest)**:
 
 ### Windows (`x64`)
-- **Installer**: `Acme AI Studio Setup 3.0.1.exe` (recommended — supports in-app auto-updates)
-- **Portable**: `Acme AI Studio 3.0.1.exe` (no install needed)
+- **Installer**: `Acme AI Studio Setup 3.1.0.exe` (recommended — supports in-app auto-updates)
+- **Portable**: `Acme AI Studio 3.1.0.exe` (no install needed)
 - Bundles native `acme-backend.exe` — zero external dependencies.
 
 ### macOS (`arm64` Apple Silicon & `x64` Intel)
-- **Apple Silicon**: `Acme AI Studio-3.0.1-arm64-mac.zip`
-- **Intel Mac**: `Acme AI Studio-3.0.1-x64-mac.zip`
+- **Apple Silicon**: `Acme AI Studio-3.1.0-arm64-mac.zip`
+- **Intel Mac**: `Acme AI Studio-3.1.0-x64-mac.zip`
 - Unzip and drag **`Acme AI Studio.app`** into `/Applications`. Includes a self-contained CPython 3.11.18 runtime (no Homebrew or Python needed).
 - *First-launch note for unsigned builds*: If macOS Gatekeeper warns that the app is damaged or from an unidentified developer, run once in Terminal:
   ```bash
@@ -51,14 +67,14 @@ Grab the latest installers from **[GitHub Releases](https://github.com/TheRealSS
   ```
 
 ### Linux (`x64`)
-- **Setup bundle**: `Acme-AI-Studio-3.0.1-Linux-Setup.tar.gz`
+- **Setup bundle**: `Acme-AI-Studio-3.1.0-Linux-Setup.tar.gz`
   ```bash
-  tar -xzf Acme-AI-Studio-3.0.1-Linux-Setup.tar.gz
-  cd Acme-AI-Studio-3.0.1-Linux-Setup
+  tar -xzf Acme-AI-Studio-3.1.0-Linux-Setup.tar.gz
+  cd Acme-AI-Studio-3.1.0-Linux-Setup
   ./Install-Linux.sh
   ```
   *(Run `./Install-Linux.sh --uninstall` to remove cleanly.)*
-- **Portable tarball**: `acme-ai-studio-3.0.1.tar.gz`
+- **Portable tarball**: `acme-ai-studio-3.1.0.tar.gz`
 - Includes a self-contained CPython 3.11.18 runtime — no system Python needed.
 
 ### Companion Browser Extension (Chrome / Edge / Brave)
